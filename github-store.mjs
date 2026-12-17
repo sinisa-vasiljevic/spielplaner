@@ -1,12 +1,11 @@
 const TOKEN_KEY = 'vfr_planer_gh_token_v1';
 const ADMIN_KEY = 'vfr_planer_admin_mode_v1';
 
-// Erkennt automatisch deinen GitHub-Namen und den Repo-Namen über die URL
 function detectRepo() {
-  const host = location.hostname; // z. B. sinisa-vasiljevic.github.io
+  const host = location.hostname;
   const pathParts = location.pathname.split('/').filter(Boolean);
   const owner = host.endsWith('.github.io') ? host.split('.')[0] : 'sinisa-vasiljevic';
-  const repo = pathParts[0] || 'vfr-spielplaner';
+  const repo = pathParts[0] || 'spielplaner';
   return { owner, repo, branch: 'main' };
 }
 
@@ -41,9 +40,6 @@ function headers() {
   };
 }
 
-/**
- * Lädt eine JSON-Datei öffentlich aus dem eigenen Repository (funktioniert ohne Token)
- */
 export async function loadPublicJson(file, fallback) {
   try {
     const res = await fetch(`./${file}?ts=${Date.now()}`, { cache: 'no-store' });
@@ -55,9 +51,6 @@ export async function loadPublicJson(file, fallback) {
   }
 }
 
-/**
- * Speichert eine JSON-Datei konfliktfest über die GitHub API im eigenen Repository
- */
 export async function saveRepoJson(file, dataObj, commitMessage) {
   const token = getToken();
   if (!token) {
@@ -103,37 +96,7 @@ export async function saveRepoJson(file, dataObj, commitMessage) {
   return payload;
 }
 
-/**
- * Übersetzt die lokale ./spiele-live.json in das Format für logic.mjs
- */
 export function parseLocalOfficialGames(liveJson) {
   const games = Array.isArray(liveJson?.games) ? liveJson.games : [];
-  const result = [];
-
-  for (const raw of games) {
-    if (String(raw.status || '').toLowerCase() === 'abgesetzt') continue;
-    if (raw.locationType !== 'home') continue;
-
-    const s = `${raw.surface || ''} ${raw.pitch || ''}`.toLowerCase();
-    const place = s.includes('kunstrasen') ? 'kunstrasen' : s.includes('rasen') ? 'rasen' : '';
-
-    const labelRaw = String(raw.label || raw.teamId || '').trim();
-    const teamMatch = labelRaw.match(/u\s*1[1-9]/i);
-    const team = (/herren/i.test(labelRaw) || raw.teamId === 'vh')
-      ? 'Herren'
-      : (teamMatch ? teamMatch[0].toUpperCase().replace(/\s+/g, '') : labelRaw);
-
-    result.push({
-      id: raw.id,
-      date: raw.date,
-      team,
-      opponent: raw.opponent || (raw.club === 'sgv' ? 'SGV Heimspiel' : 'Unbekannt'),
-      kickoff: raw.time,
-      place,
-      home: true,
-      sgvHerren: raw.club === 'sgv'
-    });
-  }
-
-  return result;
+  return games.filter((raw) => String(raw.status || '').toLowerCase() !== 'abgesetzt');
 }
