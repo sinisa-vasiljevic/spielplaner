@@ -23,12 +23,33 @@
         <small id="syncBadge">Lade Spielpläne ...</small>
       </div>
     </div>
-    <button id="refreshBtn" type="button" title="Daten neu laden">↻ Aktualisieren</button>
+    <div class="row">
+      <button id="refreshBtn" type="button" title="FUSSBALL.DE neu laden">↻</button>
+      <button id="logoutBtn" type="button" hidden>Abmelden</button>
+    </div>
   </header>
 
   <div id="notice" role="status" aria-live="polite" style="padding: 0 1rem; font-weight: bold;"></div>
 
-  <main id="app" style="padding: 0 1rem 2rem; max-width: 900px; margin: 0 auto;">
+  <!-- Login mit bestehenden Trainingsplaner-Daten -->
+  <main id="login" style="max-width: 420px; margin: 1.5rem auto; padding: 0 1rem;">
+    <section class="card">
+      <h2>Trainer-Login</h2>
+      <p>Melde dich mit deinen gewohnten Zugangsdaten aus dem VfR Trainingsplaner an.</p>
+      <form id="loginForm">
+        <label>E-Mail
+          <input name="email" type="email" required autocomplete="email">
+        </label>
+        <label>Passwort
+          <input name="password" type="password" required autocomplete="current-password">
+        </label>
+        <button type="submit" style="width: 100%;">Anmelden</button>
+      </form>
+    </section>
+  </main>
+
+  <!-- Haupt-App -->
+  <main id="app" hidden style="padding: 0 1rem 2rem; max-width: 900px; margin: 0 auto;">
     <nav class="row" style="gap: 0.5rem; margin-bottom: 1rem; flex-wrap: wrap;">
       <button type="button" data-tab="dashboard" class="active">Dashboard</button>
       <button type="button" data-tab="calendar">Kalender</button>
@@ -56,12 +77,13 @@
         <input name="opponent" type="text" required maxlength="100" placeholder="Verein / Mannschaft">
       </label>
 
-      <label>Trainer / Ansprechpartner
-        <input name="creatorName" type="text" required maxlength="60" placeholder="Dein Name">
+      <label>Trainer / Ansprechpartner (aus deinem Zugang)
+        <input name="creatorName" type="text" required readonly style="background:#f3f4f6;color:#4b5563;">
       </label>
       
       <label>Spielort
         <select name="place" required>
+          <option value="" disabled selected>-- Bitte Spielort wählen --</option>
           <option value="kunstrasen">Kunstrasen</option>
           <option value="rasen">Rasen</option>
           <option value="extern">Extern</option>
@@ -72,6 +94,7 @@
       
       <label>Offizieller Schiedsrichter?
         <select name="referee" required>
+          <option value="" disabled selected>-- Bitte wählen --</option>
           <option value="yes">Ja</option>
           <option value="no">Nein</option>
         </select>
