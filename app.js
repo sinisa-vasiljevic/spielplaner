@@ -15,8 +15,7 @@ import {
   isAdminMode,
   setAdminMode,
   loadPublicJson,
-  saveRepoJson,
-  parseLocalOfficialGames
+  saveRepoJson
 } from './github-store.mjs';
 
 const $ = (id) => document.getElementById(id);
@@ -96,7 +95,8 @@ async function loadAllData(showFeedback = false) {
       loadPublicJson('settings.json', {})
     ]);
 
-    official = parseLocalOfficialGames(liveJson);
+    const rawOfficial = Array.isArray(liveJson?.games) ? liveJson.games : [];
+    official = rawOfficial.filter((x) => String(x.status || '').toLowerCase() !== 'abgesetzt');
     games = Array.isArray(testJson?.games) ? testJson.games : [];
     settings = settingsJson && typeof settingsJson === 'object' ? settingsJson : {};
 
@@ -168,7 +168,6 @@ function buildCard(g) {
     actions.length ? el('div', { className: 'row', style: 'margin-top:0.5rem;flex-wrap:wrap;' }, actions) : null
   ]);
 }
-
 function render() {
   document.querySelectorAll('[data-tab]').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
   const view = $('view');
@@ -279,3 +278,374 @@ function render() {
           className: g ? 'full' : c.length ? 'partial' : 'free'
         };
         if (g) btnAttrs['data-edit'] = g.id;
+        else if (c.length) btnAttrs.disabled = true;
+        else btnAttrs['data-new'] = `${p}|${sStart}|${sEnd}`;
+
+        slotGrid.appendChild(
+          el('button', btnAttrs, [
+            `${sStart}–${sEnd}`,
+            el('br'),
+            el('small', { text: g ? `${TEAM[g.teamId] || g.teamId}: ${g.opponent}` : c.length ? c[0] : 'Frei' })
+          ])
+        );
+      }
+      view.appendChild(slotGrid);
+    }
+
+    view.appendChild(el('h3', { text: 'Extern' }));
+    dayGames(day)
+      .filter((g) => g.place === 'extern')
+      .forEach((g) => view.appendChild(buildCard(g)));
+    view.appendChild(el('p', {}, [el('button', { type: 'button', 'data-new': '', text: '+ Testspiel anlegen' })]));
+  }
+
+  if (tab === 'games') {
+    view.appendChild(el('h2', { text: 'Alle Spiele' }));
+    view.appendChild(el('p', {}, [el('button', { type: 'button', 'data-new': '', text: '+ Testspiel anlegen' })]));
+    const allGames = [...games, ...homeOfficial.map((x) => ({ ...x, imported: true }))].sort((a, b) =>
+      (a.date + (a.kickoff || a.time || '')).localeCompare(b.date + (b.kickoff || b.time || ''))
+    );
+    if (!allGames.length) view.appendChild(el('p', { text: 'Keine Spiele vorhanden.' }));
+    else allGames.forEach((g) => view.appendChild(buildCard(g)));
+  }
+
+  if (tab === 'admin') {
+    const tokenSaved = !!getToken();
+    const admin = isAdminMode();
+
+    view.appendChild(el('h2', { text: 'Verwaltung & Synchronisation' }));
+
+    const tokenForm = el('form', { id: 'tokenForm' }, [
+      el('label', {}, [
+        'GitHub-Token (Fine-grained Token für dieses Repo)',
+        el('input', { type: 'password', name: 'token', value: getToken(), placeholder: 'github_pat_...' })
+      ]),
+      el('div', { className: 'row', style: 'flex-wrap:wrap;' }, [
+        el('button', { type: 'submit', text: 'Token speichern' }),
+        tokenSaved ? el('button', { type: 'button', id: 'clearTokenBtn', text: 'Token entfernen' }) : null
+      ])
+    ]);
+
+    view.appendChild(
+      el('div', { className: 'card' }, [
+        el('h3', { text: '1. Vereins-Zugang (Speichern & Synchronisieren)' }),
+        el('p', {
+          text: 'Damit neue Testspiele für alle Trainer zentral gespeichert werden können, muss einmalig der Vereins-Token hinterlegt sein.'
+        }),
+        tokenForm,
+        el('p', { style: 'margin-top:0.75rem;' }, [
+          'Status: ',
+          el('strong', { text: tokenSaved ? '✅ Verbunden' : '⚠️ Nur Lesemodus' })
+        ])
+      ])
+    );
+
+    view.appendChild(
+      el('div', { className: 'card' }, [
+        el('h3', { text: '2. Admin-Modus (DFBnet-Bestätigung & Slots)' }),
+        el('p', {
+          text: 'Im Admin-Modus kannst du Testspiele auf „DFBnet bestätigt (Grün)“ setzen und Platz-Zeiten ändern.'
+        }),
+        el('button', {
+          type: 'button',
+          id: 'toggleAdminBtn',
+          text: admin ? '🔓 Admin-Modus aktiv (Beenden)' : '🔒 Admin-Modus aktivieren'
+        })
+      ])
+    );
+
+    if (admin) {
+      const summerVal = (settings.summer || DEFAULT.summer).map((x) => x.join('-')).join(', ');
+      const winterVal = (settings.winter || DEFAULT.winter).map((x) => x.join('-')).join(', ');
+
+      const slotsForm = el('form', { id: 'slotsForm' }, [
+        el('label', {}, [
+          'Sommerslots (kommagetrennt, z.B. 09:00-12:00, 12:00-15:00)',
+          el('input', { type: 'text', name: 'summer', value: summerVal })
+        ]),
+        el('label', {}, [
+          'Winterslots (kommagetrennt, z.B. 09:00-12:00, 12:00-15:00)',
+          el('input', { type: 'text', name: 'winter', value: winterVal })
+        ]),
+        el('button', { type: 'submit', text: 'Slots dauerhaft speichern' })
+      ]);
+
+      view.appendChild(
+        el('div', { className: 'card' }, [
+          el('h3', { text: '3. Zeitslots verwalten' }),
+          slotsForm,
+          el('h4', { style: 'margin-top:1rem;', text: `Tages-Modus für ${day}` }),
+          el('div', { className: 'row', style: 'flex-wrap:wrap;' }, [
+            el('button', { type: 'button', 'data-mode': 'summer', text: 'Sommer' }),
+            el('button', { type: 'button', 'data-mode': 'winter', text: 'Winter' }),
+            el('button', { type: 'button', 'data-mode': 'auto', text: 'Automatisch' })
+          ])
+        ])
+      );
+    }
+  }
+}
+function extra(g = {}) {
+  const f = $('gameForm');
+  const place = f.elements.place.value;
+  const date = f.elements.date.value;
+  const container = $('gameExtra');
+  container.innerHTML = '';
+
+  if (place === 'extern') {
+    container.appendChild(
+      el('label', {}, [
+        'Anstoßzeit',
+        el('input', { type: 'time', name: 'kickoff', required: true, value: g.kickoff || '' })
+      ])
+    );
+    container.appendChild(
+      el('label', {}, [
+        'Externes Sportgelände',
+        el('input', { type: 'text', name: 'venue', required: true, value: g.venue || '' })
+      ])
+    );
+  } else {
+    const sel = el('select', { name: 'slot', required: true });
+    for (const [a, b] of getSlotsForDate(date, settings)) {
+      sel.appendChild(
+        el('option', {
+          value: `${a}|${b}`,
+          selected: g.start === a,
+          text: `${a}–${b} · Anstoß ${clock(mins(a) + 60)}`
+        })
+      );
+    }
+    container.appendChild(el('label', {}, ['Zeitslot', sel]));
+  }
+}
+
+function edit(id = '', preset = '') {
+  const g = games.find((x) => x.id === id) || {};
+  const f = $('gameForm');
+  f.reset();
+  f.elements.id.value = id;
+  f.elements.date.value = g.date || day;
+
+  const teamSel = f.elements.team;
+  teamSel.innerHTML = '';
+  Object.entries(TEAM).forEach(([k, label]) => teamSel.appendChild(el('option', { value: k, text: label })));
+  teamSel.value = g.teamId || localStorage.getItem('vfr-team') || 'u15';
+
+  f.elements.opponent.value = g.opponent || '';
+  f.elements.creatorName.value = g.creatorName || localStorage.getItem('vfr-trainer') || '';
+  f.elements.place.value = g.place || preset.split('|')[0] || 'kunstrasen';
+  f.elements.referee.value = g.referee === false ? 'no' : 'yes';
+  extra(g);
+
+  if (preset) {
+    const [, a, b] = preset.split('|');
+    if (a && f.elements.slot) f.elements.slot.value = `${a}|${b}`;
+  }
+  $('dialog').showModal();
+}
+
+$('cancel').onclick = () => $('dialog').close();
+$('gameForm').addEventListener('change', (e) => {
+  if (['place', 'date'].includes(e.target.name)) extra();
+});
+
+$('gameForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const f = Object.fromEntries(new FormData(e.target));
+  const old = games.find((x) => x.id === f.id);
+
+  const g = {
+    id: old?.id || crypto.randomUUID(),
+    date: f.date,
+    teamId: f.team,
+    label: TEAM[f.team] || f.team,
+    opponent: f.opponent.trim(),
+    place: f.place,
+    referee: f.referee === 'yes',
+    venue: f.place === 'extern' ? f.venue.trim() : 'Frankenstadion',
+    start: '',
+    end: '',
+    kickoff: f.kickoff || '',
+    creatorName: f.creatorName.trim(),
+    createdAt: old?.createdAt || new Date().toISOString(),
+    status: old?.status || 'red'
+  };
+
+  if (g.place !== 'extern') {
+    [g.start, g.end] = f.slot.split('|');
+    g.kickoff = clock(mins(g.start) + 60);
+  }
+
+  try {
+    if (old && !isAdminMode() && old.status === 'green') {
+      throw Error('Bereits DFBnet-bestätigte Spiele können nur vom Admin geändert werden.');
+    }
+
+    const latestJson = await loadPublicJson('testspiele.json', { games });
+    const latestGames = Array.isArray(latestJson?.games) ? latestJson.games : games;
+
+    validate(
+      g,
+      latestGames.filter((x) => x.date === g.date && x.id !== g.id),
+      dayOfficial(g.date)
+    );
+
+    const updatedGames = [...latestGames.filter((x) => x.id !== g.id), g];
+    notify('Speichere Testspiel zentral ...');
+    await saveRepoJson('testspiele.json', { games: updatedGames }, `Testspiel ${g.label} vs ${g.opponent}`);
+
+    games = updatedGames;
+    localStorage.setItem('vfr-team', g.teamId);
+    localStorage.setItem('vfr-trainer', g.creatorName);
+    $('dialog').close();
+    notify('Testspiel erfolgreich gespeichert und synchronisiert!');
+    render();
+  } catch (err) {
+    notify(err.message, true);
+  }
+});
+
+$('view').addEventListener('click', async (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+
+  try {
+    if (b.dataset.new !== undefined) edit('', b.dataset.new);
+    if (b.dataset.edit) edit(b.dataset.edit);
+
+    if (b.dataset.day) {
+      day = b.dataset.day;
+      render();
+    }
+
+    if (b.dataset.month) {
+      const d = new Date(day + 'T12:00:00');
+      d.setDate(1);
+      d.setMonth(d.getMonth() + Number(b.dataset.month));
+      day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-01`;
+      render();
+    }
+
+    if (b.dataset.delete) {
+      const g = games.find((x) => x.id === b.dataset.delete);
+      if (!g || !confirm(`Testspiel ${g.label || g.teamId} gegen ${g.opponent} wirklich löschen?`)) return;
+      if (!isAdminMode() && g.status === 'green') throw Error('Bestätigte Spiele darf nur der Admin löschen.');
+
+      const latestJson = await loadPublicJson('testspiele.json', { games });
+      const latestGames = Array.isArray(latestJson?.games) ? latestJson.games : games;
+      const updatedGames = latestGames.filter((x) => x.id !== g.id);
+
+      notify('Lösche Testspiel ...');
+      await saveRepoJson('testspiele.json', { games: updatedGames }, `Testspiel gelöscht: ${g.label || g.teamId}`);
+      games = updatedGames;
+      notify('Testspiel gelöscht.');
+      render();
+    }
+
+    if (b.dataset.status) {
+      if (!isAdminMode()) throw Error('Nur im Admin-Modus möglich.');
+      const latestJson = await loadPublicJson('testspiele.json', { games });
+      const latestGames = Array.isArray(latestJson?.games) ? latestJson.games : games;
+      const target = latestGames.find((x) => x.id === b.dataset.status);
+      if (!target) return;
+
+      const nextStatus = target.status === 'green' ? 'red' : 'green';
+      const updatedGames = latestGames.map((x) => (x.id === target.id ? { ...x, status: nextStatus } : x));
+
+      notify('Aktualisiere DFBnet-Status ...');
+      await saveRepoJson('testspiele.json', { games: updatedGames }, `Status ${nextStatus}: ${target.label || target.teamId}`);
+      games = updatedGames;
+      notify(nextStatus === 'green' ? 'Als DFBnet-bestätigt markiert.' : 'Status auf Rot zurückgesetzt.');
+      render();
+    }
+
+    if (b.dataset.mode) {
+      if (!isAdminMode()) throw Error('Nur im Admin-Modus möglich.');
+      const overrides = { ...(settings.overrides || {}) };
+      if (b.dataset.mode === 'auto') delete overrides[day];
+      else overrides[day] = b.dataset.mode;
+
+      const nextSettings = { ...settings, overrides };
+      notify('Speichere Tages-Modus ...');
+      await saveRepoJson('settings.json', nextSettings, `Tages-Modus ${day}: ${b.dataset.mode}`);
+      settings = nextSettings;
+      notify('Tages-Modus gespeichert.');
+      render();
+    }
+
+    if (b.id === 'clearTokenBtn') {
+      setToken('');
+      notify('Token wurde von diesem Gerät entfernt.');
+      render();
+    }
+
+    if (b.id === 'toggleAdminBtn') {
+      if (!isAdminMode() && !getToken()) {
+        throw Error('Bitte zuerst oben den Vereins-Token speichern.');
+      }
+      setAdminMode(!isAdminMode());
+      notify(isAdminMode() ? 'Admin-Modus aktiviert.' : 'Admin-Modus beendet.');
+      render();
+    }
+  } catch (err) {
+    notify(err.message, true);
+  }
+});
+
+$('view').addEventListener('submit', async (e) => {
+  e.preventDefault();
+
+  if (e.target.id === 'tokenForm') {
+    const f = new FormData(e.target);
+    setToken(f.get('token'));
+    notify('Vereins-Token auf diesem Gerät gespeichert.');
+    render();
+    return;
+  }
+
+  if (e.target.id === 'slotsForm') {
+    try {
+      if (!isAdminMode()) throw Error('Keine Verwaltungsberechtigung.');
+      const f = new FormData(e.target);
+      const parse = (s) =>
+        s
+          .trim()
+          .split(/[\n,]+/)
+          .map((x) => x.trim())
+          .filter(Boolean)
+          .map((x) => {
+            const m = x.match(/^(\d\d:\d\d)-(\d\d:\d\d)$/);
+            if (!m || mins(m[1]) >= mins(m[2])) throw Error('Ungültiger Slot: ' + x);
+            return [m[1], m[2]];
+          });
+
+      const summer = parse(f.get('summer'));
+      const winter = parse(f.get('winter'));
+
+      for (const a of [summer, winter]) {
+        for (let i = 1; i < a.length; i++) {
+          if (mins(a[i][0]) < mins(a[i - 1][1])) throw Error('Slots überschneiden sich.');
+        }
+      }
+
+      const nextSettings = { ...settings, summer, winter };
+      notify('Speichere Zeitslots ...');
+      await saveRepoJson('settings.json', nextSettings, 'Zeitslots aktualisiert');
+      settings = nextSettings;
+      notify('Zeitslots dauerhaft gespeichert.');
+      render();
+    } catch (err) {
+      notify(err.message, true);
+    }
+  }
+});
+
+document.querySelectorAll('[data-tab]').forEach((b) => {
+  b.onclick = () => {
+    tab = b.dataset.tab;
+    render();
+  };
+});
+
+loadAllData(false);
