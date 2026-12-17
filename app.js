@@ -505,3 +505,190 @@ function edit(id = '', preset = '') {
   f.elements.id.value = id;
   f.elements.date.value = g.date || day;
 
+  const savedTeam = localStorage.getItem(`vfr-team-${user?.uid}`) || '';
+  const selectedTeam = g.teamId || savedTeam;
+
+  const teamSel = f.elements.team;
+  teamSel.innerHTML = '';
+  teamSel.appendChild(el('option', { value: '', disabled: true, selected: !selectedTeam, text: '-- Bitte Mannschaft wählen --' }));
+  Object.entries(TEAM).forEach(([k, label]) =>
+    teamSel.appendChild(el('option', { value: k, selected: selectedTeam === k, text: label }))
+  );
+
+  f.elements.opponent.value = g.opponent || '';
+  f.elements.creatorName.value = g.creatorName || userName;
+  f.elements.place.value = g.place || preset.split('|').at(0) || '';
+  f.elements.referee.value = g.id ? (g.referee ? 'yes' : 'no') : '';
+  extra(g);
+
+  if (preset) {
+    const parts = preset.split('|');
+    const a = parts.at(1);
+    const b = parts.at(2);
+    if (a && f.elements.slot) f.elements.slot.value = `${a}|${b}`;
+  }
+  $('dialog').showModal();
+}
+
+$('cancel').onclick = () => $('dialog').close();
+$('gameForm').addEventListener('change', (e) => {
+  if (['place', 'date'].includes(e.target.name)) extra();
+});
+
+$('gameForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const f = Object.fromEntries(new FormData(e.target));
+  const old = games.find((x) => x.id === f.id);
+
+  const g = {
+    id: old?.id || crypto.randomUUID(),
+    date: f.date,
+    teamId: f.team,
+    label: TEAM[f.team] || f.team,
+    opponent: f.opponent.trim(),
+    place: f.place,
+    referee: f.referee === 'yes',
+    venue: f.place === 'extern' ? f.venue.trim() : 'Frankenstadion',
+    start: '',
+    end: '',
+    kickoff: f.kickoff || '',
+    creatorUid: old?.creatorUid || user.uid,
+    creatorName: old?.creatorName || userName,
+    createdAt: old?.createdAt || new Date().toISOString(),
+    status: old?.status || 'red'
+  };
+
+  if (g.place !== 'extern') {
+    const slotParts = f.slot.split('|');
+    g.start = slotParts.at(0);
+    g.end = slotParts.at(1);
+    g.kickoff = clock(mins(g.start) + 60);
+  }
+
+  try {
+    if (old && !isAdmin && (old.creatorUid !== user.uid || old.status === 'green')) {
+      throw Error('Keine Bearbeitungsrechte für dieses Spiel.');
+    }
+
+    validate(
+      g,
+      games.filter((x) => x.date === g.date && x.id !== g.id),
+      dayOfficial(g.date)
+    );
+
+    await setDoc(doc(db, 'spielplaner_games', g.id), g);
+    localStorage.setItem(`vfr-team-${user.uid}`, g.teamId);
+    $('dialog').close();
+    notify('Testspiel gespeichert!');
+  } catch (err) {
+    notify(err.message, true);
+  }
+});
+
+$('view').addEventListener('click', async (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+
+  try {
+    if (b.dataset.new !== undefined) edit('', b.dataset.new);
+    if (b.dataset.edit) edit(b.dataset.edit);
+
+    if (b.dataset.jump) {
+      gameFilter = b.dataset.jump;
+      tab = 'games';
+      render();
+    }
+
+    if (b.dataset.filter) {
+      gameFilter = b.dataset.filter;
+      render();
+    }
+
+    if (b.dataset.day) {
+      day = b.dataset.day;
+      render();
+    }
+
+    if (b.dataset.month) {
+      const d = new Date(day + 'T12:00:00');
+      d.setDate(1);
+      d.setMonth(d.getMonth() + Number(b.dataset.month));
+      day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-01`;
+      render();
+    }
+
+    if (b.dataset.delete) {
+      const g = games.find((x) => x.id === b.dataset.delete);
+      if (!g || !confirm(`Testspiel ${g.label || g.teamId} gegen ${g.opponent} wirklich löschen?`)) return;
+      if (!isAdmin && (g.creatorUid !== user.uid || g.status === 'green')) throw Error('Keine Löschberechtigung.');
+      await deleteDoc(doc(db, 'spielplaner_games', g.id));
+      notify('Testspiel gelöscht.');
+    }
+
+    if (b.dataset.status) {
+      if (!isAdmin) throw Error('Nur für Admins möglich.');
+      const target = games.find((x) => x.id === b.dataset.status);
+      if (!target) return;
+      const nextStatus = target.status === 'green' ? 'red' : 'green';
+      await setDoc(doc(db, 'spielplaner_games', target.id), { status: nextStatus }, { merge: true });
+      notify(nextStatus === 'green' ? 'Als DFBnet-bestätigt markiert.' : 'Status auf Rot zurückgesetzt.');
+    }
+
+    if (b.dataset.mode) {
+      if (!isAdmin) throw Error('Nur für Admins möglich.');
+      const overrides = { ...(settings.overrides || {}) };
+      if (b.dataset.mode === 'auto') delete overrides[day];
+      else overrides[day] = b.dataset.mode;
+      await setDoc(doc(db, 'spielplaner_settings', 'slots'), { ...settings, overrides }, { merge: true });
+      notify('Tages-Modus gespeichert.');
+    }
+  } catch (err) {
+    notify(err.message, true);
+  }
+});
+
+$('view').addEventListener('submit', async (e) => {
+  if (e.target.id !== 'slotsForm') return;
+  e.preventDefault();
+  try {
+    if (!isAdmin) throw Error('Keine Verwaltungsberechtigung.');
+    const f = new FormData(e.target);
+    const parse = (s) =>
+      s
+        .trim()
+        .split(/[\n,]+/)
+        .map((x) => x.trim())
+        .filter(Boolean)
+        .map((x) => {
+          const hit = x.match(/^(\d\d:\d\d)-(\d\d:\d\d)$/);
+          if (!hit) throw Error('Ungültiger Slot: ' + x);
+          const startStr = hit.at(1);
+          const endStr = hit.at(2);
+          if (mins(startStr) >= mins(endStr)) throw Error('Ungültiger Slot: ' + x);
+          return [startStr, endStr];
+        });
+
+    const summer = parse(f.get('summer'));
+    const winter = parse(f.get('winter'));
+
+    for (const arr of [summer, winter]) {
+      for (let i = 1; i < arr.length; i++) {
+        const prev = arr.at(i - 1);
+        const curr = arr.at(i);
+        if (mins(curr.at(0)) < mins(prev.at(1))) throw Error('Slots überschneiden sich.');
+      }
+    }
+
+    await setDoc(doc(db, 'spielplaner_settings', 'slots'), { ...settings, summer, winter }, { merge: true });
+    notify('Zeitslots gespeichert.');
+  } catch (err) {
+    notify(err.message, true);
+  }
+});
+
+document.querySelectorAll('[data-tab]').forEach((b) => {
+  b.onclick = () => {
+    tab = b.dataset.tab;
+    render();
+  };
+});
