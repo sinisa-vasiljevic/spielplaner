@@ -1,13 +1,12 @@
 import {
-  VERSION,
-  TEAMS,
+  TEAM,
   DEFAULT,
-  minute,
-  time,
-  slots,
-  ensure,
+  mins,
+  clock,
+  summer,
+  officialMatches,
   conflicts,
-  normalize
+  validate
 } from './logic.mjs';
 
 import {
@@ -30,7 +29,6 @@ const el = (tag, attrs = {}, children = []) => {
     else if (k === 'text') node.textContent = v;
     else if (k === 'style') node.setAttribute('style', v);
     else if (k.startsWith('data-')) node.setAttribute(k, v);
-    else if (k === 'onclick') node.onclick = v;
     else if (k === 'disabled') node.disabled = !!v;
     else if (k === 'required') node.required = !!v;
     else if (k === 'selected') node.selected = !!v;
@@ -52,6 +50,12 @@ const today = () => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 };
 
+function getSlotsForDate(date, cfg) {
+  const mode = cfg?.overrides?.[date];
+  const isSum = mode === 'summer' ? true : mode === 'winter' ? false : summer(date);
+  return isSum ? (cfg?.summer || DEFAULT.summer) : (cfg?.winter || DEFAULT.winter);
+}
+
 let settings = {};
 let games = [];
 let official = [];
@@ -71,7 +75,7 @@ async function updateCheck() {
     const reg = await navigator.serviceWorker.register('./sw.js');
     await reg.update();
   } catch (e) {
-    console.warn('SW Registrierung:', e);
+    console.warn('SW:', e);
   }
 }
 
@@ -100,7 +104,8 @@ async function loadAllData(showFeedback = false) {
       ? new Date(liveJson.updatedAt).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' })
       : 'lokal';
 
-    $('syncBadge').textContent = `v${VERSION} · Stand: ${stand} · ${official.length} Ligaspiele`;
+    const homeCount = official.filter((x) => x.locationType === 'home').length;
+    $('syncBadge').textContent = `Stand: ${stand} · ${homeCount} Heim-Ligaspiele`;
     if (showFeedback) notify('Spielpläne erfolgreich aktualisiert.');
     render();
   } catch (err) {
@@ -114,41 +119,39 @@ $('refreshBtn').onclick = () => loadAllData(true);
 const dayGames = (d) => games.filter((x) => x.date === d);
 const dayOfficial = (d) => official.filter((x) => x.date === d);
 
-function matchOfficial(g) {
-  return official.some(
-    (o) =>
-      o.date === g.date &&
-      o.team === g.team &&
-      normalize(o.opponent) === normalize(g.opponent) &&
-      o.kickoff === g.kickoff
-  );
-}
-
 function buildCard(g) {
   const admin = isAdminMode();
-  const canEdit = !g.imported && (admin || g.status === 'red');
-  const placeLabel =
-    g.place === 'extern' ? `Extern (${g.venue || 'Auswärts'})` : g.place === 'rasen' ? 'Rasen' : 'Kunstrasen';
+  const isOfficial = !!g.imported;
+  const teamName = TEAM[g.teamId] || g.label || g.teamId || '';
+  const kickoff = g.kickoff || g.time || '';
+  const placeLabel = isOfficial
+    ? `${g.pitch || g.surface || g.venue || 'Heimspiel'}`
+    : g.place === 'extern'
+    ? `Extern (${g.venue || 'Auswärts'})`
+    : g.place === 'rasen'
+    ? 'Rasen'
+    : 'Kunstrasen';
 
-  let statusText = g.imported
-    ? g.sgvHerren
+  let statusText = isOfficial
+    ? g.club === 'sgv'
       ? '⚠️ SGV-Heimspiel (Geländesperre)'
       : '⚽ Ligaspiel (FUSSBALL.DE)'
     : g.status === 'green'
     ? '🟢 DFBnet bestätigt'
     : '🔴 Noch nicht in DFBnet';
 
-  statusText += ` · ${g.creatorName || 'FUSSBALL.DE'}`;
-  if (!g.imported && g.status === 'red' && matchOfficial(g)) {
-    statusText += ' · Passendes Ligaspiel gefunden, DFBnet-Bestätigung erforderlich';
+  statusText += ` · ${g.creatorName || g.source || 'FUSSBALL.DE'}`;
+
+  if (!isOfficial && g.status === 'red' && officialMatches(g, official).length > 0) {
+    statusText += ' · Passendes Spiel in FUSSBALL.DE gefunden, DFBnet-Bestätigung erforderlich';
   }
 
   const actions = [];
-  if (canEdit) {
+  if (!isOfficial && (admin || g.status === 'red')) {
     actions.push(el('button', { type: 'button', 'data-edit': g.id, text: 'Bearbeiten' }));
     actions.push(el('button', { type: 'button', 'data-delete': g.id, text: 'Löschen' }));
   }
-  if (!g.imported && admin) {
+  if (!isOfficial && admin) {
     actions.push(
       el('button', {
         type: 'button',
@@ -159,8 +162,8 @@ function buildCard(g) {
   }
 
   return el('article', { className: 'card' }, [
-    el('strong', { text: `${g.team} · ${g.opponent}` }),
-    el('p', { text: `${g.date} · ${placeLabel} · Anstoß ${g.kickoff}` }),
+    el('strong', { text: `${teamName} · ${g.opponent}` }),
+    el('p', { text: `${g.date} · ${placeLabel} · Anstoß ${kickoff}` }),
     el('p', { text: statusText }),
     actions.length ? el('div', { className: 'row', style: 'margin-top:0.5rem;flex-wrap:wrap;' }, actions) : null
   ]);
@@ -171,17 +174,27 @@ function render() {
   const view = $('view');
   view.innerHTML = '';
 
-  if (tab === 'dashboard') {
-    const openCount = String(games.filter((g) => g.status === 'red').length);
-    const greenCount = String(games.filter((g) => g.status === 'green').length);
-    const officialCount = String(official.length);
+  const homeOfficial = official.filter((x) => x.locationType === 'home');
 
+  if (tab === 'dashboard') {
     view.appendChild(el('h2', { text: 'Dashboard' }));
     view.appendChild(
       el('div', { className: 'grid' }, [
-        el('div', { className: 'card' }, ['Offene Testspiele', el('br'), el('strong', { text: openCount })]),
-        el('div', { className: 'card' }, ['DFBnet bestätigt', el('br'), el('strong', { text: greenCount })]),
-        el('div', { className: 'card' }, ['Heim-Ligaspiele', el('br'), el('strong', { text: officialCount })])
+        el('div', { className: 'card' }, [
+          'Offene Testspiele',
+          el('br'),
+          el('strong', { text: String(games.filter((g) => g.status === 'red').length) })
+        ]),
+        el('div', { className: 'card' }, [
+          'DFBnet bestätigt',
+          el('br'),
+          el('strong', { text: String(games.filter((g) => g.status === 'green').length) })
+        ]),
+        el('div', { className: 'card' }, [
+          'Heim-Ligaspiele',
+          el('br'),
+          el('strong', { text: String(homeOfficial.length) })
+        ])
       ])
     );
     view.appendChild(
@@ -189,16 +202,13 @@ function render() {
     );
     view.appendChild(el('h3', { text: 'Nächste Spiele' }));
 
-    const upcoming = [...games, ...official.map((x) => ({ ...x, imported: true }))]
+    const upcoming = [...games, ...homeOfficial.map((x) => ({ ...x, imported: true }))]
       .filter((g) => g.date >= today())
-      .sort((a, b) => (a.date + a.kickoff).localeCompare(b.date + b.kickoff))
+      .sort((a, b) => (a.date + (a.kickoff || a.time || '')).localeCompare(b.date + (b.kickoff || b.time || '')))
       .slice(0, 12);
 
-    if (!upcoming.length) {
-      view.appendChild(el('p', { text: 'Keine anstehenden Spiele gefunden.' }));
-    } else {
-      upcoming.forEach((g) => view.appendChild(buildCard(g)));
-    }
+    if (!upcoming.length) view.appendChild(el('p', { text: 'Keine anstehenden Spiele gefunden.' }));
+    else upcoming.forEach((g) => view.appendChild(buildCard(g)));
   }
 
   if (tab === 'calendar') {
@@ -223,14 +233,14 @@ function render() {
 
     for (let i = 1; i <= n; i++) {
       const date = `${y}-${String(m + 1).padStart(2, '0')}-${String(i).padStart(2, '0')}`;
-      const all = slots(date, settings);
+      const all = getSlotsForDate(date, settings);
       const busy = ['kunstrasen', 'rasen'].reduce(
         (sum, p) =>
           sum +
           all.filter(
             (a) =>
               conflicts(
-                { date, place: p, start: a[0], end: a[1], kickoff: time(minute(a[0]) + 60), team: 'U15' },
+                { date, place: p, start: a[0], end: a[1], kickoff: clock(mins(a[0]) + 60), teamId: 'u15' },
                 dayGames(date),
                 dayOfficial(date)
               ).length
@@ -250,15 +260,17 @@ function render() {
     view.appendChild(calGrid);
 
     view.appendChild(el('h3', { text: `Spieltag ${day}` }));
-    dayOfficial(day).forEach((x) => view.appendChild(buildCard({ ...x, imported: true })));
+    dayOfficial(day)
+      .filter((x) => x.locationType === 'home')
+      .forEach((x) => view.appendChild(buildCard({ ...x, imported: true })));
 
     for (const p of ['kunstrasen', 'rasen']) {
       view.appendChild(el('h3', { text: p === 'rasen' ? 'Rasen' : 'Kunstrasen' }));
       const slotGrid = el('div', { className: 'grid' });
-      for (const [sStart, sEnd] of slots(day, settings)) {
+      for (const [sStart, sEnd] of getSlotsForDate(day, settings)) {
         const g = dayGames(day).find((x) => x.place === p && x.start === sStart);
         const c = conflicts(
-          { date: day, place: p, start: sStart, end: sEnd, kickoff: time(minute(sStart) + 60), team: 'U15' },
+          { date: day, place: p, start: sStart, end: sEnd, kickoff: clock(mins(sStart) + 60), teamId: 'u15' },
           dayGames(day),
           dayOfficial(day)
         );
@@ -267,20 +279,3 @@ function render() {
           className: g ? 'full' : c.length ? 'partial' : 'free'
         };
         if (g) btnAttrs['data-edit'] = g.id;
-        else if (c.length) btnAttrs.disabled = true;
-        else btnAttrs['data-new'] = `${p}|${sStart}|${sEnd}`;
-
-        slotGrid.appendChild(
-          el('button', btnAttrs, [
-            `${sStart}–${sEnd}`,
-            el('br'),
-            el('small', { text: g ? `${g.team}: ${g.opponent}` : c.length ? c[0] : 'Frei' })
-          ])
-        );
-      }
-      view.appendChild(slotGrid);
-    }
-
-    view.appendChild(el('h3', { text: 'Extern' }));
-    dayGames(day)
-      .filter((g) => g.place === 'extern')
