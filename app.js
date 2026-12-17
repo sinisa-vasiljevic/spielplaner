@@ -1,3 +1,22 @@
+const CDN = ['https:/', 'www.' + 'gstatic.' + 'com', 'firebasejs', '12.4.0'].join('/');const { initializeApp } = await import(`${CDN}/firebase-app.js`);
+const {
+  getAuth,
+  onAuthStateChanged,
+  signInWithEmailAndPassword,
+  signOut,
+  setPersistence,
+  browserLocalPersistence
+} = await import(`${CDN}/firebase-auth.js`);
+const {
+  getFirestore,
+  doc,
+  collection,
+  onSnapshot,
+  setDoc,
+  deleteDoc,
+  getDoc
+} = await import(`${CDN}/firebase-firestore.js`);
+
 import {
   TEAM,
   DEFAULT,
@@ -9,14 +28,22 @@ import {
   validate
 } from './logic.mjs';
 
-import {
-  getToken,
-  setToken,
-  isAdminMode,
-  setAdminMode,
-  loadPublicJson,
-  saveRepoJson
-} from './github-store.mjs';
+const MASTER_UID = '6qH3sJiqGQaCtO943YHaTZQe7ov2';
+
+const firebaseConfig = {
+  apiKey: "AIzaSyCrL2dTFXBTEVqm2zqf04siKWKvDwMIp-I",
+  authDomain: "trainingsplaner-a3f4f." + "firebaseapp.com",
+  projectId: "trainingsplaner-a3f4f",
+  storageBucket: "trainingsplaner-a3f4f.firebasestorage.app",
+  messagingSenderId: "416839881426",
+  appId: "1:416839881426:web:4e15ce56c8198c6125930b"
+};
+
+  projectId: "trainingsplaner-a3f4f",
+  storageBucket: "trainingsplaner-a3f4f.firebasestorage.app",
+  messagingSenderId: "416839881426",
+  appId: "1:416839881426:web:4e15ce56c8198c6125930b"
+};
 
 const $ = (id) => document.getElementById(id);
 
@@ -55,11 +82,21 @@ function getSlotsForDate(date, cfg) {
   return isSum ? (cfg?.summer || DEFAULT.summer) : (cfg?.winter || DEFAULT.winter);
 }
 
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const db = getFirestore(app);
+setPersistence(auth, browserLocalPersistence).catch(console.warn);
+
+let user = null;
+let userName = '';
+let isAdmin = false;
 let settings = {};
 let games = [];
 let official = [];
 let day = today();
 let tab = 'dashboard';
+let gameFilter = 'all';
+let unsubs = [];
 
 const notify = (msg, isError = false) => {
   const box = $('notice');
@@ -82,46 +119,110 @@ updateCheck();
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') {
     updateCheck();
-    loadAllData(false);
+    loadOfficialFromGithub(false);
   }
 });
 
-async function loadAllData(showFeedback = false) {
-  $('syncBadge').textContent = 'Aktualisiere Daten ...';
+async function loadOfficialFromGithub(showFeedback = false) {
   try {
-    const [liveJson, testJson, settingsJson] = await Promise.all([
-      loadPublicJson('spiele-live.json', { games: [] }),
-      loadPublicJson('testspiele.json', { games: [] }),
-      loadPublicJson('settings.json', {})
-    ]);
-
+    const res = await fetch(`./spiele-live.json?ts=${Date.now()}`, { cache: 'no-store' });
+    const liveJson = res.ok ? await res.json() : { games: [] };
     const rawOfficial = Array.isArray(liveJson?.games) ? liveJson.games : [];
     official = rawOfficial.filter((x) => String(x.status || '').toLowerCase() !== 'abgesetzt');
-    games = Array.isArray(testJson?.games) ? testJson.games : [];
-    settings = settingsJson && typeof settingsJson === 'object' ? settingsJson : {};
 
     const stand = liveJson?.updatedAt
       ? new Date(liveJson.updatedAt).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' })
       : 'lokal';
-
     const homeCount = official.filter((x) => x.locationType === 'home').length;
     $('syncBadge').textContent = `Stand: ${stand} · ${homeCount} Heim-Ligaspiele`;
-    if (showFeedback) notify('Spielpläne erfolgreich aktualisiert.');
-    render();
+    if (showFeedback) notify('FUSSBALL.DE-Daten aktualisiert.');
+    if (user) render();
   } catch (err) {
-    $('syncBadge').textContent = 'Fehler beim Laden';
-    notify('Fehler beim Laden: ' + err.message, true);
+    $('syncBadge').textContent = 'Offline-Modus';
   }
 }
 
-$('refreshBtn').onclick = () => loadAllData(true);
+$('refreshBtn').onclick = () => loadOfficialFromGithub(true);
+loadOfficialFromGithub(false);
+
+onAuthStateChanged(auth, async (u) => {
+  unsubs.forEach((fn) => fn());
+  unsubs = [];
+  user = u;
+  $('login').hidden = !!u;
+  $('logoutBtn').hidden = !u;
+  $('app').hidden = true;
+
+  if (!u) return;
+
+  try {
+    let profileName = u.displayName || '';
+    let isMaster = u.uid === MASTER_UID;
+    let isActive = isMaster;
+
+    const userSnap = await getDoc(doc(db, 'users', u.uid));
+    if (userSnap.exists()) {
+      const p = userSnap.data();
+      profileName = p.name || profileName;
+      isActive = isActive || p.active === true;
+    }
+
+    if (!isActive) {
+      notify('Dein Trainer-Konto ist noch nicht freigeschaltet.', true);
+      return;
+    }
+
+    if (!profileName) {
+      const prefix = String(u.email || '').split('@')[0];
+      profileName = prefix.charAt(0).toUpperCase() + prefix.slice(1);
+    }
+
+    userName = profileName;
+    isAdmin = isMaster;
+    $('app').hidden = false;
+    notify('');
+
+    unsubs.push(
+      onSnapshot(collection(db, 'spielplaner_games'), (snap) => {
+        games = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+        render();
+      }, (err) => notify('Fehler beim Laden der Testspiele: ' + err.message, true))
+    );
+
+    unsubs.push(
+      onSnapshot(doc(db, 'spielplaner_settings', 'slots'), (snap) => {
+        settings = snap.exists() ? snap.data() : {};
+        render();
+      }, (err) => notify('Fehler bei Einstellungen: ' + err.message, true))
+    );
+  } catch (err) {
+    notify('Anmeldefehler: ' + err.message, true);
+  }
+});
+
+$('loginForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const f = new FormData(e.target);
+  try {
+    await signInWithEmailAndPassword(auth, String(f.get('email')).trim(), String(f.get('password')));
+    notify('');
+  } catch (err) {
+    notify('Anmeldung fehlgeschlagen: E-Mail oder Passwort prüfen.', true);
+  }
+});
+
+$('logoutBtn').onclick = async () => {
+  await signOut(auth);
+  notify('Erfolgreich abgemeldet.');
+};
 
 const dayGames = (d) => games.filter((x) => x.date === d);
 const dayOfficial = (d) => official.filter((x) => x.date === d);
 
 function buildCard(g) {
-  const admin = isAdminMode();
   const isOfficial = !!g.imported;
+  const isOwner = !isOfficial && g.creatorUid === user?.uid;
+  const canEdit = !isOfficial && (isAdmin || (isOwner && g.status === 'red'));
   const teamName = TEAM[g.teamId] || g.label || g.teamId || '';
   const kickoff = g.kickoff || g.time || '';
   const placeLabel = isOfficial
@@ -147,11 +248,11 @@ function buildCard(g) {
   }
 
   const actions = [];
-  if (!isOfficial && (admin || g.status === 'red')) {
+  if (canEdit) {
     actions.push(el('button', { type: 'button', 'data-edit': g.id, text: 'Bearbeiten' }));
     actions.push(el('button', { type: 'button', 'data-delete': g.id, text: 'Löschen' }));
   }
-  if (!isOfficial && admin) {
+  if (!isOfficial && isAdmin) {
     actions.push(
       el('button', {
         type: 'button',
@@ -179,17 +280,17 @@ function render() {
     view.appendChild(el('h2', { text: 'Dashboard' }));
     view.appendChild(
       el('div', { className: 'grid' }, [
-        el('div', { className: 'card' }, [
+        el('button', { type: 'button', className: 'card', 'data-jump': 'red', style: 'text-align:left;' }, [
           'Offene Testspiele',
           el('br'),
           el('strong', { text: String(games.filter((g) => g.status === 'red').length) })
         ]),
-        el('div', { className: 'card' }, [
+        el('button', { type: 'button', className: 'card', 'data-jump': 'green', style: 'text-align:left;' }, [
           'DFBnet bestätigt',
           el('br'),
           el('strong', { text: String(games.filter((g) => g.status === 'green').length) })
         ]),
-        el('div', { className: 'card' }, [
+        el('button', { type: 'button', className: 'card', 'data-jump': 'official', style: 'text-align:left;' }, [
           'Heim-Ligaspiele',
           el('br'),
           el('strong', { text: String(homeOfficial.length) })
@@ -300,61 +401,38 @@ function render() {
   }
 
   if (tab === 'games') {
-    view.appendChild(el('h2', { text: 'Alle Spiele' }));
-    view.appendChild(el('p', {}, [el('button', { type: 'button', 'data-new': '', text: '+ Testspiel anlegen' })]));
-    const allGames = [...games, ...homeOfficial.map((x) => ({ ...x, imported: true }))].sort((a, b) =>
-      (a.date + (a.kickoff || a.time || '')).localeCompare(b.date + (b.kickoff || b.time || ''))
+    view.appendChild(el('h2', { text: 'Spiele' }));
+    view.appendChild(
+      el('div', { className: 'row', style: 'flex-wrap:wrap;margin-bottom:0.75rem;' }, [
+        el('button', { type: 'button', 'data-filter': 'all', className: gameFilter === 'all' ? 'active' : '', text: 'Alle' }),
+        el('button', { type: 'button', 'data-filter': 'red', className: gameFilter === 'red' ? 'active' : '', text: 'Offen (Rot)' }),
+        el('button', { type: 'button', 'data-filter': 'green', className: gameFilter === 'green' ? 'active' : '', text: 'DFBnet (Grün)' }),
+        el('button', { type: 'button', 'data-filter': 'official', className: gameFilter === 'official' ? 'active' : '', text: 'Heim-Ligaspiele' })
+      ])
     );
-    if (!allGames.length) view.appendChild(el('p', { text: 'Keine Spiele vorhanden.' }));
+    view.appendChild(el('p', {}, [el('button', { type: 'button', 'data-new': '', text: '+ Testspiel anlegen' })]));
+
+    let allGames = [...games, ...homeOfficial.map((x) => ({ ...x, imported: true }))];
+    if (gameFilter === 'red') allGames = allGames.filter((g) => !g.imported && g.status === 'red');
+    if (gameFilter === 'green') allGames = allGames.filter((g) => !g.imported && g.status === 'green');
+    if (gameFilter === 'official') allGames = allGames.filter((g) => !!g.imported);
+
+    allGames.sort((a, b) => (a.date + (a.kickoff || a.time || '')).localeCompare(b.date + (b.kickoff || b.time || '')));
+    if (!allGames.length) view.appendChild(el('p', { text: 'Keine Spiele in dieser Auswahl.' }));
     else allGames.forEach((g) => view.appendChild(buildCard(g)));
   }
 
   if (tab === 'admin') {
-    const tokenSaved = !!getToken();
-    const admin = isAdminMode();
-
-    view.appendChild(el('h2', { text: 'Verwaltung & Synchronisation' }));
-
-    const tokenForm = el('form', { id: 'tokenForm' }, [
-      el('label', {}, [
-        'GitHub-Token (Fine-grained Token für dieses Repo)',
-        el('input', { type: 'password', name: 'token', value: getToken(), placeholder: 'github_pat_...' })
-      ]),
-      el('div', { className: 'row', style: 'flex-wrap:wrap;' }, [
-        el('button', { type: 'submit', text: 'Token speichern' }),
-        tokenSaved ? el('button', { type: 'button', id: 'clearTokenBtn', text: 'Token entfernen' }) : null
-      ])
-    ]);
-
+    view.appendChild(el('h2', { text: 'Konto & Verwaltung' }));
     view.appendChild(
       el('div', { className: 'card' }, [
-        el('h3', { text: '1. Vereins-Zugang (Speichern & Synchronisieren)' }),
-        el('p', {
-          text: 'Damit neue Testspiele für alle Trainer zentral gespeichert werden können, muss einmalig der Vereins-Token hinterlegt sein.'
-        }),
-        tokenForm,
-        el('p', { style: 'margin-top:0.75rem;' }, [
-          'Status: ',
-          el('strong', { text: tokenSaved ? '✅ Verbunden' : '⚠️ Nur Lesemodus' })
-        ])
+        el('h3', { text: 'Dein Trainer-Profil' }),
+        el('p', { text: `Angemeldet als: ${userName} (${user?.email || ''})` }),
+        el('p', { text: `Berechtigung: ${isAdmin ? 'Master / Admin' : 'Trainer'}` })
       ])
     );
 
-    view.appendChild(
-      el('div', { className: 'card' }, [
-        el('h3', { text: '2. Admin-Modus (DFBnet-Bestätigung & Slots)' }),
-        el('p', {
-          text: 'Im Admin-Modus kannst du Testspiele auf „DFBnet bestätigt (Grün)“ setzen und Platz-Zeiten ändern.'
-        }),
-        el('button', {
-          type: 'button',
-          id: 'toggleAdminBtn',
-          text: admin ? '🔓 Admin-Modus aktiv (Beenden)' : '🔒 Admin-Modus aktivieren'
-        })
-      ])
-    );
-
-    if (admin) {
+    if (isAdmin) {
       const summerVal = (settings.summer || DEFAULT.summer).map((x) => x.join('-')).join(', ');
       const winterVal = (settings.winter || DEFAULT.winter).map((x) => x.join('-')).join(', ');
 
@@ -372,7 +450,7 @@ function render() {
 
       view.appendChild(
         el('div', { className: 'card' }, [
-          el('h3', { text: '3. Zeitslots verwalten' }),
+          el('h3', { text: 'Zeitslots verwalten' }),
           slotsForm,
           el('h4', { style: 'margin-top:1rem;', text: `Tages-Modus für ${day}` }),
           el('div', { className: 'row', style: 'flex-wrap:wrap;' }, [
@@ -385,12 +463,15 @@ function render() {
     }
   }
 }
+
 function extra(g = {}) {
   const f = $('gameForm');
   const place = f.elements.place.value;
   const date = f.elements.date.value;
   const container = $('gameExtra');
   container.innerHTML = '';
+
+  if (!place) return;
 
   if (place === 'extern') {
     container.appendChild(
@@ -407,6 +488,7 @@ function extra(g = {}) {
     );
   } else {
     const sel = el('select', { name: 'slot', required: true });
+    sel.appendChild(el('option', { value: '', disabled: true, selected: !g.start, text: '-- Bitte Zeitslot wählen --' }));
     for (const [a, b] of getSlotsForDate(date, settings)) {
       sel.appendChild(
         el('option', {
@@ -427,225 +509,3 @@ function edit(id = '', preset = '') {
   f.elements.id.value = id;
   f.elements.date.value = g.date || day;
 
-  const teamSel = f.elements.team;
-  teamSel.innerHTML = '';
-  Object.entries(TEAM).forEach(([k, label]) => teamSel.appendChild(el('option', { value: k, text: label })));
-  teamSel.value = g.teamId || localStorage.getItem('vfr-team') || 'u15';
-
-  f.elements.opponent.value = g.opponent || '';
-  f.elements.creatorName.value = g.creatorName || localStorage.getItem('vfr-trainer') || '';
-  f.elements.place.value = g.place || preset.split('|')[0] || 'kunstrasen';
-  f.elements.referee.value = g.referee === false ? 'no' : 'yes';
-  extra(g);
-
-  if (preset) {
-    const [, a, b] = preset.split('|');
-    if (a && f.elements.slot) f.elements.slot.value = `${a}|${b}`;
-  }
-  $('dialog').showModal();
-}
-
-$('cancel').onclick = () => $('dialog').close();
-$('gameForm').addEventListener('change', (e) => {
-  if (['place', 'date'].includes(e.target.name)) extra();
-});
-
-$('gameForm').addEventListener('submit', async (e) => {
-  e.preventDefault();
-  const f = Object.fromEntries(new FormData(e.target));
-  const old = games.find((x) => x.id === f.id);
-
-  const g = {
-    id: old?.id || crypto.randomUUID(),
-    date: f.date,
-    teamId: f.team,
-    label: TEAM[f.team] || f.team,
-    opponent: f.opponent.trim(),
-    place: f.place,
-    referee: f.referee === 'yes',
-    venue: f.place === 'extern' ? f.venue.trim() : 'Frankenstadion',
-    start: '',
-    end: '',
-    kickoff: f.kickoff || '',
-    creatorName: f.creatorName.trim(),
-    createdAt: old?.createdAt || new Date().toISOString(),
-    status: old?.status || 'red'
-  };
-
-  if (g.place !== 'extern') {
-    [g.start, g.end] = f.slot.split('|');
-    g.kickoff = clock(mins(g.start) + 60);
-  }
-
-  try {
-    if (old && !isAdminMode() && old.status === 'green') {
-      throw Error('Bereits DFBnet-bestätigte Spiele können nur vom Admin geändert werden.');
-    }
-
-    const latestJson = await loadPublicJson('testspiele.json', { games });
-    const latestGames = Array.isArray(latestJson?.games) ? latestJson.games : games;
-
-    validate(
-      g,
-      latestGames.filter((x) => x.date === g.date && x.id !== g.id),
-      dayOfficial(g.date)
-    );
-
-    const updatedGames = [...latestGames.filter((x) => x.id !== g.id), g];
-    notify('Speichere Testspiel zentral ...');
-    await saveRepoJson('testspiele.json', { games: updatedGames }, `Testspiel ${g.label} vs ${g.opponent}`);
-
-    games = updatedGames;
-    localStorage.setItem('vfr-team', g.teamId);
-    localStorage.setItem('vfr-trainer', g.creatorName);
-    $('dialog').close();
-    notify('Testspiel erfolgreich gespeichert und synchronisiert!');
-    render();
-  } catch (err) {
-    notify(err.message, true);
-  }
-});
-
-$('view').addEventListener('click', async (e) => {
-  const b = e.target.closest('button');
-  if (!b) return;
-
-  try {
-    if (b.dataset.new !== undefined) edit('', b.dataset.new);
-    if (b.dataset.edit) edit(b.dataset.edit);
-
-    if (b.dataset.day) {
-      day = b.dataset.day;
-      render();
-    }
-
-    if (b.dataset.month) {
-      const d = new Date(day + 'T12:00:00');
-      d.setDate(1);
-      d.setMonth(d.getMonth() + Number(b.dataset.month));
-      day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-01`;
-      render();
-    }
-
-    if (b.dataset.delete) {
-      const g = games.find((x) => x.id === b.dataset.delete);
-      if (!g || !confirm(`Testspiel ${g.label || g.teamId} gegen ${g.opponent} wirklich löschen?`)) return;
-      if (!isAdminMode() && g.status === 'green') throw Error('Bestätigte Spiele darf nur der Admin löschen.');
-
-      const latestJson = await loadPublicJson('testspiele.json', { games });
-      const latestGames = Array.isArray(latestJson?.games) ? latestJson.games : games;
-      const updatedGames = latestGames.filter((x) => x.id !== g.id);
-
-      notify('Lösche Testspiel ...');
-      await saveRepoJson('testspiele.json', { games: updatedGames }, `Testspiel gelöscht: ${g.label || g.teamId}`);
-      games = updatedGames;
-      notify('Testspiel gelöscht.');
-      render();
-    }
-
-    if (b.dataset.status) {
-      if (!isAdminMode()) throw Error('Nur im Admin-Modus möglich.');
-      const latestJson = await loadPublicJson('testspiele.json', { games });
-      const latestGames = Array.isArray(latestJson?.games) ? latestJson.games : games;
-      const target = latestGames.find((x) => x.id === b.dataset.status);
-      if (!target) return;
-
-      const nextStatus = target.status === 'green' ? 'red' : 'green';
-      const updatedGames = latestGames.map((x) => (x.id === target.id ? { ...x, status: nextStatus } : x));
-
-      notify('Aktualisiere DFBnet-Status ...');
-      await saveRepoJson('testspiele.json', { games: updatedGames }, `Status ${nextStatus}: ${target.label || target.teamId}`);
-      games = updatedGames;
-      notify(nextStatus === 'green' ? 'Als DFBnet-bestätigt markiert.' : 'Status auf Rot zurückgesetzt.');
-      render();
-    }
-
-    if (b.dataset.mode) {
-      if (!isAdminMode()) throw Error('Nur im Admin-Modus möglich.');
-      const overrides = { ...(settings.overrides || {}) };
-      if (b.dataset.mode === 'auto') delete overrides[day];
-      else overrides[day] = b.dataset.mode;
-
-      const nextSettings = { ...settings, overrides };
-      notify('Speichere Tages-Modus ...');
-      await saveRepoJson('settings.json', nextSettings, `Tages-Modus ${day}: ${b.dataset.mode}`);
-      settings = nextSettings;
-      notify('Tages-Modus gespeichert.');
-      render();
-    }
-
-    if (b.id === 'clearTokenBtn') {
-      setToken('');
-      notify('Token wurde von diesem Gerät entfernt.');
-      render();
-    }
-
-    if (b.id === 'toggleAdminBtn') {
-      if (!isAdminMode() && !getToken()) {
-        throw Error('Bitte zuerst oben den Vereins-Token speichern.');
-      }
-      setAdminMode(!isAdminMode());
-      notify(isAdminMode() ? 'Admin-Modus aktiviert.' : 'Admin-Modus beendet.');
-      render();
-    }
-  } catch (err) {
-    notify(err.message, true);
-  }
-});
-
-$('view').addEventListener('submit', async (e) => {
-  e.preventDefault();
-
-  if (e.target.id === 'tokenForm') {
-    const f = new FormData(e.target);
-    setToken(f.get('token'));
-    notify('Vereins-Token auf diesem Gerät gespeichert.');
-    render();
-    return;
-  }
-
-  if (e.target.id === 'slotsForm') {
-    try {
-      if (!isAdminMode()) throw Error('Keine Verwaltungsberechtigung.');
-      const f = new FormData(e.target);
-      const parse = (s) =>
-        s
-          .trim()
-          .split(/[\n,]+/)
-          .map((x) => x.trim())
-          .filter(Boolean)
-          .map((x) => {
-            const m = x.match(/^(\d\d:\d\d)-(\d\d:\d\d)$/);
-            if (!m || mins(m[1]) >= mins(m[2])) throw Error('Ungültiger Slot: ' + x);
-            return [m[1], m[2]];
-          });
-
-      const summer = parse(f.get('summer'));
-      const winter = parse(f.get('winter'));
-
-      for (const a of [summer, winter]) {
-        for (let i = 1; i < a.length; i++) {
-          if (mins(a[i][0]) < mins(a[i - 1][1])) throw Error('Slots überschneiden sich.');
-        }
-      }
-
-      const nextSettings = { ...settings, summer, winter };
-      notify('Speichere Zeitslots ...');
-      await saveRepoJson('settings.json', nextSettings, 'Zeitslots aktualisiert');
-      settings = nextSettings;
-      notify('Zeitslots dauerhaft gespeichert.');
-      render();
-    } catch (err) {
-      notify(err.message, true);
-    }
-  }
-});
-
-document.querySelectorAll('[data-tab]').forEach((b) => {
-  b.onclick = () => {
-    tab = b.dataset.tab;
-    render();
-  };
-});
-
-loadAllData(false);
