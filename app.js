@@ -17,7 +17,7 @@ const {
   getDoc
 } = await import(`${CDN}/firebase-firestore.js`);
 
-import {
+const {
   TEAM,
   DEFAULT,
   mins,
@@ -26,7 +26,8 @@ import {
   officialMatches,
   conflicts,
   validate
-} from './logic.mjs';
+} = await import('./logic.mjs');
+
 
 const MASTER_UID = '6qH3sJiqGQaCtO943YHaTZQe7ov2';
 
