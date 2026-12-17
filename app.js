@@ -1,39 +1,280 @@
-import {initializeApp} from 'https://www.gstatic.com/firebasejs/12.4.0/firebase-app.js';
-import {getAuth,onAuthStateChanged,signInWithEmailAndPassword,signOut,setPersistence,browserLocalPersistence} from 'https://www.gstatic.com/firebasejs/12.4.0/firebase-auth.js';
-import {getFirestore,doc,getDoc,setDoc,collection,onSnapshot,runTransaction} from 'https://www.gstatic.com/firebasejs/12.4.0/firebase-firestore.js';
-import {firebaseConfig,MASTER_UID} from './config.js';
-import {TEAM,DEFAULT,mins,clock,overlap,dur,summer,normalize,conflicts,validate,officialMatches} from './logic.mjs';
-const $=id=>document.getElementById(id),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const firebaseApp=initializeApp(firebaseConfig),auth=getAuth(firebaseApp),db=getFirestore(firebaseApp);let user=null,profile=null,roles={},users=[],games=[],official=[],settings={},dayDocs={},tab='home',day=localDate(new Date()),unsubs=[],busy=false,filter='all',importUpdated='';
-function localDate(d){return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`}
-function addDay(s,n){let d=new Date(s+'T12:00:00');d.setDate(d.getDate()+n);return localDate(d)}
-function admin(){return !!user&&(user.uid===MASTER_UID||roles[user.uid]==='admin')}
-function master(){return user?.uid===MASTER_UID}
-function name(){return profile?.name||profile?.displayName||user?.displayName||user?.email||'Unbekannt'}
-function msg(s){$('notice').textContent=s;setTimeout(()=>{if($('notice').textContent===s)$('notice').textContent=''},6500)}
-function slots(date){if(dayDocs[date]?.entries?.length&&dayDocs[date]?.slotSnapshot?.length)return dayDocs[date].slotSnapshot;let m=settings.overrides?.[date]||(summer(date)?'summer':'winter');return settings[m]||DEFAULT[m]}
-function navigate(t){if(t==='admin'&&!admin())return;tab=t;for(let k of ['home','calendar','day','games','admin'])$(k).hidden=k!==t;document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('selected',b.dataset.tab===t));render()}
-function gameCard(g){let imp=!!g.source,green=g.status==='green';return `<article class="card ${imp?'blue':green?'green':'red'}"><h3>${esc(TEAM[g.teamId]||g.label||'VfR')} · ${esc(g.opponent)}</h3><p>${esc(g.date)} · Anstoß ${esc(g.kickoff||g.time)} Uhr</p><p>${esc(g.place||g.pitch||g.venue||'Platz prüfen')}</p>${imp?'':`<p><b>Reserviert von: ${esc(g.creatorName)}</b></p>`}<p>${imp?'🔵 Offizielles Spiel':green?'🟢 Im DFBnet angelegt':'🔴 DFBnet noch offen'}</p><button data-detail="${esc(g.id)}">Details</button></article>`}
-function render(){if(!user)return;$('adminNav').hidden=!admin();if(tab==='home'){let r=games.filter(g=>g.status!=='green').length,g=games.filter(g=>g.status==='green').length;$('home').innerHTML=`<h2>Dashboard</h2><div class="stats"><button class="stat red" data-filter="red"><b>${r}</b>Offene Testspiele</button><button class="stat green" data-filter="green"><b>${g}</b>DFBnet bestätigt</button><button class="stat blue" data-tabgo="calendar"><b>📅</b>Monatskalender</button><button class="stat" data-filter="official"><b>${official.filter(x=>x.date>=localDate(new Date())).length}</b>Ligaspiele</button></div><p class="hint">Ligaspiel-Datenstand: ${esc(importUpdated||'noch nicht geladen')}</p><h2>Nächste Spiele</h2>${[...games,...official].filter(x=>x.date>=localDate(new Date())).sort((a,b)=>(a.date+(a.kickoff||a.time)).localeCompare(b.date+(b.kickoff||b.time))).slice(0,10).map(gameCard).join('')||'<p>Keine Spiele vorhanden.</p>'}`}
-if(tab==='calendar')calendar();if(tab==='day')renderDay();if(tab==='games'){let list=[...games,...official];if(filter==='red')list=list.filter(g=>!g.source&&g.status!=='green');if(filter==='green')list=list.filter(g=>g.status==='green');if(filter==='official')list=list.filter(g=>g.source);$('games').innerHTML=`<h2>Alle Spiele</h2><div class="actions"><button data-filter="all">Alle</button><button data-filter="red">Rot</button><button data-filter="green">Grün</button><button data-filter="official">Liga</button></div>${list.sort((a,b)=>(a.date+(a.kickoff||a.time)).localeCompare(b.date+(b.kickoff||b.time))).map(gameCard).join('')}`}
-if(tab==='admin')renderAdmin()}
-function calendar(){let d=new Date(day+'T12:00:00'),y=d.getFullYear(),m=d.getMonth(),first=new Date(y,m,1),last=new Date(y,m+1,0).getDate(),offset=(first.getDay()+6)%7;let h=`<div class="row"><button data-month="-1">‹</button><h2>${first.toLocaleDateString('de-DE',{month:'long',year:'numeric'})}</h2><button data-month="1">›</button></div><p class="hint">Grün: frei · Orange: teilweise belegt · Rot: vollständig belegt/gesperrt. Die endgültige Freigabe wird bei der Buchung geprüft.</p><div class="calendar">`;for(let w of ['Mo','Di','Mi','Do','Fr','Sa','So'])h+=`<b class="weekday">${w}</b>`;for(let i=0;i<offset;i++)h+='<span></span>';for(let n=1;n<=last;n++){let date=`${y}-${String(m+1).padStart(2,'0')}-${String(n).padStart(2,'0')}`,total=slots(date).length*2,busy=0;for(let place of ['kunstrasen','rasen'])for(let [start,end] of slots(date)){let g={date,place,start,end,kickoff:clock(mins(start)+60),teamId:'u15'};if(conflicts(g,games,official).length)busy++}h+=`<button class="calday ${busy>=total?'red':busy?'orange':'green'}" data-day="${date}"><b>${n}</b><small>${busy}/${total}</small></button>`}$('calendar').innerHTML=h+'</div>'}
-function renderDay(){let h=`<div class="row"><button data-daystep="-1">‹</button><input id="datePick" type="date" value="${day}" aria-label="Datum"><button data-daystep="1">›</button></div><h2>Spieltag ${day}</h2>${official.filter(g=>g.date===day).map(gameCard).join('')}`;for(let place of ['kunstrasen','rasen','extern']){h+=`<h3>${place==='kunstrasen'?'Kunstrasen':place==='rasen'?'Rasen':'Extern'}</h3>`;if(place==='extern'){h+=games.filter(g=>g.date===day&&g.place==='extern').map(gameCard).join('')||'<p class="hint">Keine externen Spiele</p>';continue}h+='<div class="slots">';for(let [start,end] of slots(day)){let found=games.find(g=>g.date===day&&g.place===place&&overlap(mins(start),mins(end),mins(g.start),mins(g.end))>0),r=conflicts({date:day,place,start,end,kickoff:clock(mins(start)+60),teamId:'u15'},games,official);h+=`<button class="slot ${found?(found.status==='green'?'green':'red'):r.length?'orange':''}" ${found?`data-detail="${esc(found.id)}"`:r.length?'disabled':`data-new="${place}|${start}|${end}"`}><b>${start}–${end}</b><small>${found?`${esc(TEAM[found.teamId])} · ${esc(found.creatorName)}`:r.length?esc(r[0]):'Frei · Anstoß '+clock(mins(start)+60)}</small></button>`}h+='</div>'}$('day').innerHTML=h+'<button class="primary wide" data-new="">+ Testspiel eintragen</button>'}
-function renderAdmin(){if(!admin())return;let userRows=master()?users.map(u=>`<div class="card row"><span>${esc(u.name||u.email||u.id)}</span><button data-role="${esc(u.id)}" ${u.id===MASTER_UID?'disabled':''}>${roles[u.id]==='admin'?'Admin entfernen':'Admin zuweisen'}</button></div>`).join(''):'<p>Adminrechte vergibt der Master.</p>';$('admin').innerHTML=`<h2>Verwaltung</h2><form id="slotsForm"><label>Sommerslots (HH:MM-HH:MM pro Zeile)<textarea name="summer" rows="5">${(settings.summer||DEFAULT.summer).map(s=>s.join('-')).join('\n')}</textarea></label><label>Winterslots<textarea name="winter" rows="5">${(settings.winter||DEFAULT.winter).map(s=>s.join('-')).join('\n')}</textarea></label><button class="primary">Slots dauerhaft speichern</button></form><h3>Modus für ${day}</h3><div class="actions"><button data-mode="summer">Sommer</button><button data-mode="winter">Winter</button><button data-mode="auto">Automatisch</button></div><h3>Benutzerrechte</h3>${userRows}`}
-function show(html){$('modalBody').innerHTML=html;if(!$('modal').open)$('modal').showModal()}
-function detail(id){let g=games.find(x=>x.id===id),imp=false;if(!g){g=official.find(x=>x.id===id);imp=true}if(!g)return;show(`<h2>${esc(TEAM[g.teamId]||g.label)} · ${esc(g.opponent)}</h2><p>Datum: ${esc(g.date)}</p><p>Anstoß: ${esc(g.kickoff||g.time)} Uhr</p><p>Platz: ${esc(g.place||g.pitch||'Unbekannt')}</p>${imp?'':`<p>Slot: ${esc(g.start||'Extern')}–${esc(g.end||'frei')}</p><p>Gelände: ${esc(g.venue)}</p><p>Offizieller Schiedsrichter: ${g.referee?'Ja':'Nein'}</p><p><b>Reserviert von: ${esc(g.creatorName)}</b></p><p>Status: ${g.status==='green'?'🟢 DFBnet bestätigt':'🔴 Noch offen'}</p><div class="actions">${admin()||(g.creatorUid===user.uid&&g.status!=='green')?`<button data-edit="${esc(g.id)}">Bearbeiten</button><button class="danger" data-delete="${esc(g.id)}">Löschen</button>`:''}${admin()?`<button data-status="${esc(g.id)}">${g.status==='green'?'Auf Rot':'Auf Grün'}</button>`:''}</div>`}`)}
-function form(id='',preset=''){let g=games.find(x=>x.id===id)||{},pref=localStorage.getItem('vfrTeam-'+user.uid)||'',options=Object.entries(TEAM).map(([k,v])=>`<option value="${k}" ${k===(g.teamId||pref)?'selected':''}>${v}</option>`).join('');show(`<h2>${id?'Testspiel bearbeiten':'Testspiel reservieren'}</h2><form id="gameForm" data-id="${esc(id)}" data-preset="${esc(preset)}"><label>Datum<input name="date" type="date" value="${esc(g.date||(preset?day:''))}" required></label><label>Mannschaft<select name="teamId" required><option value="">Bitte auswählen</option>${options}</select></label><label>Gegner<input name="opponent" required maxlength="100" value="${esc(g.opponent||'')}"></label><label>Spielort<select name="place" required><option value="">Bitte auswählen</option>${['kunstrasen','rasen','extern'].map(x=>`<option value="${x}" ${g.place===x?'selected':''}>${x}</option>`).join('')}</select></label><div id="extra"></div><label>Offizieller Schiedsrichter?<select name="referee" required><option value="">Bitte auswählen</option><option value="yes" ${g.referee===true?'selected':''}>Ja</option><option value="no" ${g.referee===false?'selected':''}>Nein</option></select></label><p class="hint">Reserviert von: <b>${esc(g.creatorName||name())}</b> (nicht änderbar)</p><p id="formError" class="warning" hidden></p><button class="primary wide">Speichern</button></form>`);$('gameForm').addEventListener('change',extra);extra()}
-function extra(){let f=$('gameForm');if(!f)return;let g=games.find(x=>x.id===f.dataset.id)||{},p=f.elements.place.value,date=f.elements.date.value,t=f.elements.teamId.value;let html='';if(p==='extern')html=`<label>Anstoßzeit<input type="time" name="kickoff" required value="${esc(g.kickoff||'')}"></label><label>Sportgelände<input name="venue" required value="${esc(g.venue||'')}"></label>`;else if(p&&date)html=`<label>Zeitslot<select name="slot" required><option value="">Bitte auswählen</option>${slots(date).map(([a,b])=>{let c=conflicts({date,place:p,start:a,end:b,kickoff:clock(mins(a)+60),teamId:t||'u15',id:g.id},games,official);return `<option value="${a}|${b}" ${c.length?'disabled':''} ${(g.start===a&&g.end===b)||(f.dataset.preset===`${p}|${a}|${b}`)?'selected':''}>${a}–${b} · Anstoß ${clock(mins(a)+60)} ${c.length?'(gesperrt)':''}</option>`}).join('')}</select></label>`;$('extra').innerHTML=html}
-async function saveGame(f){let d=Object.fromEntries(new FormData(f)),old=games.find(x=>x.id===f.dataset.id);if(old&&old.date!==d.date)throw Error('Datum einer Buchung nicht änderbar; bitte löschen und neu buchen');if(old&&!admin()&&(old.creatorUid!==user.uid||old.status==='green'))throw Error('Keine Bearbeitungsrechte');let g={id:old?.id||crypto.randomUUID(),date:d.date,teamId:d.teamId,opponent:d.opponent?.trim(),place:d.place,venue:d.place==='extern'?d.venue?.trim():'Frankenstadion',start:'',end:'',kickoff:d.kickoff||'',referee:d.referee==='yes',status:old?.status||'red',creatorUid:old?.creatorUid||user.uid,creatorName:old?.creatorName||name(),createdAt:old?.createdAt||new Date().toISOString()};if(d.place!=='extern'){if(!d.slot)throw Error('Slot auswählen');[g.start,g.end]=d.slot.split('|')}validate(g,games.filter(x=>x.id!==g.id),official);const ref=doc(db,'vfrSpielplanerGames',g.id),dayRef=doc(db,'vfrSpielplanerDays',g.date);await runTransaction(db,async tx=>{let [ds,gs]=await Promise.all([tx.get(dayRef),tx.get(ref)]),entries=ds.data()?.entries||[];if(gs.exists()&&!admin()&&(gs.data().creatorUid!==user.uid||gs.data().status==='green'))throw Error('Keine Berechtigung');if(entries.some(x=>x.id!==g.id&&x.place===g.place&&(g.place==='extern'?normalize(x.venue)===normalize(g.venue)&&overlap(mins(x.kickoff),mins(x.kickoff)+dur(x.teamId),mins(g.kickoff),mins(g.kickoff)+dur(g.teamId))>0:overlap(mins(x.start),mins(x.end),mins(g.start),mins(g.end))>0)))throw Error('Slot inzwischen reserviert');tx.set(dayRef,{entries:[...entries.filter(x=>x.id!==g.id),g],slotSnapshot:ds.data()?.slotSnapshot||slots(g.date),revision:(ds.data()?.revision||0)+1});tx.set(ref,g)});localStorage.setItem('vfrTeam-'+user.uid,g.teamId);$('modal').close();msg('Testspiel gespeichert')}
-async function removeGame(id){let g=games.find(x=>x.id===id);if(!g||!(admin()||(g.creatorUid===user.uid&&g.status!=='green'))||!confirm('Testspiel wirklich löschen?'))return;await runTransaction(db,async tx=>{let r=doc(db,'vfrSpielplanerGames',id),dayRef=doc(db,'vfrSpielplanerDays',g.date),[gs,ds]=await Promise.all([tx.get(r),tx.get(dayRef)]);if(!gs.exists())throw Error('Spiel fehlt');if(!admin()&&(gs.data().creatorUid!==user.uid||gs.data().status==='green'))throw Error('Keine Berechtigung');tx.set(dayRef,{...ds.data(),entries:(ds.data()?.entries||[]).filter(x=>x.id!==id),revision:(ds.data()?.revision||0)+1});tx.delete(r)});$('modal').close()}
-async function setStatus(id){if(!admin())return;let g=games.find(x=>x.id===id);if(!g)return;await setDoc(doc(db,'vfrSpielplanerGames',id),{status:g.status==='green'?'red':'green',confirmedBy:user.uid},{merge:true});$('modal').close()}
-let matching=false;async function reconcile(){if(!admin()||matching)return;matching=true;try{for(let g of games.filter(x=>x.status!=='green')){let hit=officialMatches(g,official);if(hit.length===1)await setDoc(doc(db,'vfrSpielplanerGames',g.id),{status:'green',confirmedBy:'official-import',matchedGameId:hit[0].id},{merge:true})}}catch(e){console.warn('Abgleich',e)}finally{matching=false}}
-async function importGames(){try{let [r,o]=await Promise.all([fetch('./spiele-live.json',{cache:'no-store'}),fetch('./spiel-aenderungen.json',{cache:'no-store'})]);if(!r.ok)throw Error('Spieldaten nicht erreichbar');let j=await r.json(),overrides=o.ok?(await o.json()).overrides||{}:{};official=(j.games||[]).map(x=>({...x,...(overrides[x.id]||{}),source:'FUSSBALL.DE'})).filter(x=>x.status!=='abgesetzt'&&x.locationType==='home');importUpdated=j.updatedAt||'unbekannt';render();reconcile()}catch(e){msg('Import: '+e.message)}}
-function subscribe(){unsubs.forEach(f=>f());unsubs=[];unsubs.push(onSnapshot(collection(db,'vfrSpielplanerGames'),s=>{games=s.docs.map(x=>x.data());render();reconcile()},e=>msg('Spiele: '+e.code)));unsubs.push(onSnapshot(collection(db,'vfrSpielplanerDays'),s=>{dayDocs={};s.docs.forEach(x=>dayDocs[x.id]=x.data());render()}));unsubs.push(onSnapshot(doc(db,'vfrSpielplanerConfig','settings'),s=>{settings=s.data()||{};render()}));unsubs.push(onSnapshot(doc(db,'vfrSpielplanerConfig','roles'),s=>{roles=s.data()?.users||{};render()}));unsubs.push(onSnapshot(doc(db,'users',user.uid),s=>{profile=s.data()||{};render()}));if(master())unsubs.push(onSnapshot(collection(db,'users'),s=>{users=s.docs.map(x=>({id:x.id,...x.data()}));render()}))}
-$('loginForm').onsubmit=async e=>{e.preventDefault();try{let f=e.target;await setPersistence(auth,browserLocalPersistence);await signInWithEmailAndPassword(auth,f.elements.email.value.trim(),f.elements.password.value)}catch(e){msg('Anmeldung fehlgeschlagen: '+e.code)}};
-$('logout').onclick=()=>signOut(auth);onAuthStateChanged(auth,u=>{unsubs.forEach(f=>f());unsubs=[];user=u;$('login').hidden=!!u;$('app').hidden=!u;$('logout').hidden=!u;if(u)subscribe();else{profile=null;roles={};games=[];dayDocs={};users=[];tab='home';for(let x of ['home','calendar','day','games','admin'])$(x).hidden=x!=='home'}render()});
-document.querySelector('nav').onclick=e=>{let b=e.target.closest('[data-tab]');if(b)navigate(b.dataset.tab)};$('close').onclick=()=>$('modal').close();
-document.addEventListener('click',async e=>{let b=e.target.closest('button');if(!b)return;try{if(b.dataset.tabgo)navigate(b.dataset.tabgo);if(b.dataset.day){day=b.dataset.day;navigate('day')}if(b.dataset.daystep){day=addDay(day,+b.dataset.daystep);render()}if(b.dataset.month){let d=new Date(day+'T12:00:00');d.setDate(1);d.setMonth(d.getMonth()+Number(b.dataset.month));day=localDate(d);render()}if(b.dataset.filter){filter=b.dataset.filter;navigate('games')}if(b.dataset.detail)detail(b.dataset.detail);if(b.dataset.new!==undefined)form('',b.dataset.new);if(b.dataset.edit)form(b.dataset.edit);if(b.dataset.delete)await removeGame(b.dataset.delete);if(b.dataset.status)await setStatus(b.dataset.status);if(b.dataset.role&&master()){let uid=b.dataset.role;await setDoc(doc(db,'vfrSpielplanerConfig','roles'),{users:{...roles,[uid]:roles[uid]==='admin'?'user':'admin'}})}if(b.dataset.mode&&admin()){let overrides={...(settings.overrides||{})};if(b.dataset.mode==='auto')delete overrides[day];else overrides[day]=b.dataset.mode;await setDoc(doc(db,'vfrSpielplanerConfig','settings'),{...settings,overrides})}}catch(err){msg(err.message)}});
-document.addEventListener('change',e=>{if(e.target.id==='datePick'){day=e.target.value;render()}});
-document.addEventListener('submit',async e=>{if(e.target.id==='gameForm'){e.preventDefault();try{await saveGame(e.target)}catch(err){$('formError').hidden=false;$('formError').textContent=err.message}}if(e.target.id==='slotsForm'){e.preventDefault();try{if(!admin())throw Error('Keine Berechtigung');let data=Object.fromEntries(new FormData(e.target));let parse=s=>s.trim().split('\n').map(line=>{let m=line.trim().match(/^(\d\d:\d\d)-(\d\d:\d\d)$/);if(!m||mins(m[1])>=mins(m[2]))throw Error('Slot ungültig');return [m[1],m[2]]});let summerSlots=parse(data.summer),winterSlots=parse(data.winter);for(let list of [summerSlots,winterSlots])for(let i=1;i<list.length;i++)if(mins(list[i][0])<mins(list[i-1][1]))throw Error('Slots überschneiden sich');await setDoc(doc(db,'vfrSpielplanerConfig','settings'),{...settings,summer:summerSlots,winter:winterSlots});msg('Slots gespeichert')}catch(err){msg(err.message)}}});
-importGames();setInterval(()=>{if(document.visibilityState==='visible')importGames()},300000);document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')importGames()});if('serviceWorker'in navigator&&location.protocol==='https:')navigator.serviceWorker.register('./sw.js').catch(console.warn);
+import {
+  VERSION,
+  TEAMS,
+  DEFAULT,
+  minute,
+  time,
+  slots,
+  ensure,
+  conflicts,
+  normalize
+} from './logic.mjs';
+
+import {
+  getToken,
+  setToken,
+  isAdminMode,
+  setAdminMode,
+  loadPublicJson,
+  saveRepoJson,
+  parseLocalOfficialGames
+} from './github-store.mjs';
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) =>
+  String(s ?? '').replace(/[&<>"']/g, (c) => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;'
+  }[c]));
+
+const today = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+
+let settings = {};
+let games = [];
+let official = [];
+let day = today();
+let tab = 'dashboard';
+
+const notify = (msg, isError = false) => {
+  const el = $('notice');
+  el.textContent = msg;
+  el.style.color = isError ? '#b91c1c' : '#08613c';
+};
+
+async function updateCheck() {
+  if (!('serviceWorker' in navigator) || (location.protocol !== 'https:' && location.hostname !== 'localhost')) return;
+  try {
+    const reg = await navigator.serviceWorker.register('./sw.js');
+    await reg.update();
+  } catch (e) {
+    console.warn('SW Registrierung:', e);
+  }
+}
+
+updateCheck();
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') updateCheck();
+});
+
+async function loadAllData(showFeedback = false) {
+  $('syncBadge').textContent = 'Aktualisiere Daten ...';
+  try {
+    const [liveJson, testJson, settingsJson] = await Promise.all([
+      loadPublicJson('spiele-live.json', { games: [] }),
+      loadPublicJson('testspiele.json', { games: [] }),
+      loadPublicJson('settings.json', {})
+    ]);
+
+    official = parseLocalOfficialGames(liveJson);
+    games = Array.isArray(testJson?.games) ? testJson.games : [];
+    settings = settingsJson && typeof settingsJson === 'object' ? settingsJson : {};
+
+    const stand = liveJson?.updatedAt
+      ? new Date(liveJson.updatedAt).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' })
+      : 'lokal';
+
+    $('syncBadge').textContent = `v${VERSION} · Stand: ${stand} · ${official.length} Ligaspiele`;
+    if (showFeedback) notify('Spielpläne erfolgreich aktualisiert.');
+    render();
+  } catch (err) {
+    $('syncBadge').textContent = 'Offline-Modus';
+    notify('Fehler beim Laden: ' + err.message, true);
+  }
+}
+
+$('refreshBtn').onclick = () => loadAllData(true);
+
+const dayGames = (d) => games.filter((x) => x.date === d);
+const dayOfficial = (d) => official.filter((x) => x.date === d);
+
+function matchOfficial(g) {
+  return official.some(
+    (o) =>
+      o.date === g.date &&
+      o.team === g.team &&
+      normalize(o.opponent) === normalize(g.opponent) &&
+      o.kickoff === g.kickoff
+  );
+}
+
+function card(g) {
+  const admin = isAdminMode();
+  const canEdit = !g.imported && (admin || g.status === 'red');
+  const placeLabel = g.place === 'extern' ? `Extern (${g.venue || 'Auswärts'})` : g.place === 'rasen' ? 'Rasen' : 'Kunstrasen';
+
+  return `<article class="card">
+    <strong>${esc(g.team)} · ${esc(g.opponent)}</strong>
+    <p>${esc(g.date)} · ${esc(placeLabel)} · Anstoß ${esc(g.kickoff)}</p>
+    <p>${
+      g.imported
+        ? (g.sgvHerren ? '⚠️ SGV-Heimspiel (Geländesperre)' : '⚽ Ligaspiel (FUSSBALL.DE)')
+        : g.status === 'green'
+        ? '🟢 DFBnet bestätigt'
+        : '🔴 Noch nicht in DFBnet'
+    } · ${esc(g.creatorName || 'FUSSBALL.DE')}${
+    !g.imported && g.status === 'red' && matchOfficial(g)
+      ? ' · Passendes Ligaspiel gefunden, DFBnet-Bestätigung erforderlich'
+      : ''
+  }</p>
+    <div class="row" style="margin-top: 0.5rem; flex-wrap: wrap;">
+      ${
+        canEdit
+          ? `<button type="button" data-edit="${esc(g.id)}">Bearbeiten</button>
+             <button type="button" data-delete="${esc(g.id)}">Löschen</button>`
+          : ''
+      }
+      ${
+        !g.imported && admin
+          ? `<button type="button" data-status="${esc(g.id)}">${
+              g.status === 'green' ? 'Auf Rot setzen' : 'DFBnet bestätigen'
+            }</button>`
+          : ''
+      }
+    </div>
+  </article>`;
+}
+
+function render() {
+  document.querySelectorAll('[data-tab]').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
+  let h = '';
+
+  if (tab === 'dashboard') {
+    h = `<h2>Dashboard</h2>
+      <div class="grid">
+        <div class="card">Offene Testspiele<br><strong>${games.filter((g) => g.status === 'red').length}</strong></div>
+        <div class="card">DFBnet bestätigt<br><strong>${games.filter((g) => g.status === 'green').length}</strong></div>
+        <div class="card">Heim-Ligaspiele<br><strong>${official.length}</strong></div>
+      </div>
+      <p><button type="button" data-new="">+ Neues Testspiel eintragen</button></p>
+      <h3>Nächste Spiele</h3>
+      ${
+        [...games, ...official.map((x) => ({ ...x, imported: true }))]
+          .filter((g) => g.date >= today())
+          .sort((a, b) => (a.date + a.kickoff).localeCompare(b.date + b.kickoff))
+          .slice(0, 12)
+          .map(card)
+          .join('') || '<p>Keine anstehenden Spiele gefunden.</p>'
+      }`;
+  }
+
+  if (tab === 'calendar') {
+    const d = new Date(day + 'T12:00:00');
+    const y = d.getFullYear();
+    const m = d.getMonth();
+    const start = (new Date(y, m, 1).getDay() + 6) % 7;
+    const n = new Date(y, m + 1, 0).getDate();
+
+    h = `<div class="row" style="justify-content: space-between;">
+        <button type="button" data-month="-1">‹ Vorheriger</button>
+        <h2>${d.toLocaleDateString('de-DE', { month: 'long', year: 'numeric' })}</h2>
+        <button type="button" data-month="1">Nächster ›</button>
+      </div>
+      <p>Grün: frei · Orange: teilweise belegt · Rot: gesperrt/voll</p>
+      <div class="calendar">
+        ${['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'].map((x) => `<b>${x}</b>`).join('')}
+        ${'<span></span>'.repeat(start)}`;
+
+    for (let i = 1; i <= n; i++) {
+      const date = `${y}-${String(m + 1).padStart(2, '0')}-${String(i).padStart(2, '0')}`;
+      const all = slots(date, settings);
+      const busy = ['kunstrasen', 'rasen'].reduce(
+        (s, p) =>
+          s +
+          all.filter(
+            (a) =>
+              conflicts(
+                { date, place: p, start: a[0], end: a[1], kickoff: time(minute(a[0]) + 60), team: 'U15' },
+                dayGames(date),
+                dayOfficial(date)
+              ).length
+          ).length,
+        0
+      );
+      const total = all.length * 2;
+      h += `<button type="button" class="${busy === 0 ? 'free' : busy >= total ? 'full' : 'partial'}" data-day="${date}">
+        ${i}<br><small>${busy}/${total}</small>
+      </button>`;
+    }
+
+    h += `</div><h3>Spieltag ${esc(day)}</h3>` + dayOfficial(day).map((x) => card({ ...x, imported: true })).join('');
+
+    for (const p of ['kunstrasen', 'rasen']) {
+      h += `<h3>${p === 'rasen' ? 'Rasen' : 'Kunstrasen'}</h3><div class="grid">`;
+      for (const [sStart, sEnd] of slots(day, settings)) {
+        const g = dayGames(day).find((x) => x.place === p && x.start === sStart);
+        const c = conflicts(
+          { date: day, place: p, start: sStart, end: sEnd, kickoff: time(minute(sStart) + 60), team: 'U15' },
+          dayGames(day),
+          dayOfficial(day)
+        );
+        h += `<button type="button" class="${g ? 'full' : c.length ? 'partial' : 'free'}" ${
+          g
+            ? `data-edit="${esc(g.id)}"`
+            : c.length
+            ? 'disabled'
+            : `data-new="${p}|${sStart}|${sEnd}"`
+        }>
+          ${sStart}–${sEnd}<br>
+          <small>${g ? `${esc(g.team)}: ${esc(g.opponent)}` : c.length ? esc(c[0]) : 'Frei'}</small>
+        </button>`;
+      }
+      h += '</div>';
+    }
+
+    h += `<h3>Extern</h3>
+      ${dayGames(day).filter((g) => g.place === 'extern').map(card).join('')}
+      <p><button type="button" data-new="">+ Testspiel anlegen</button></p>`;
+  }
+
+  if (tab === 'games') {
+    h = `<h2>Alle Spiele</h2>
+      <p><button type="button" data-new="">+ Testspiel anlegen</button></p>
+      ${
+        [...games, ...official.map((x) => ({ ...x, imported: true }))]
+          .sort((a, b) => (a.date + a.kickoff).localeCompare(b.date + b.kickoff))
+          .map(card)
+          .join('') || '<p>Keine Spiele vorhanden.</p>'
+      }`;
+  }
+
+  if (tab === 'admin') {
+    const tokenSaved = !!getToken();
+    const admin = isAdminMode();
+
+    h = `<h2>Verwaltung &amp; Synchronisation</h2>
+      <div class="card">
+        <h3>1. Vereins-Zugang (Speichern &amp; Synchronisieren)</h3>
+        <p>Damit neue Testspiele für alle Trainer zentral gespeichert werden können, muss einmalig der Vereins-Token hinterlegt sein.</p>
+        <form id="tokenForm">
+          <label>GitHub-Token (Fine-grained Token für dieses Repo)
+            <input type="password" name="token" value="${esc(getToken())}" placeholder="github_pat_...">
+          </label>
+          <div class="row" style="flex-wrap: wrap;">
+            <button type="submit">Token speichern</button>
+            ${tokenSaved ? '<button type="button" id="clearTokenBtn">Token entfernen</button>' : ''}
+          </div>
+        </form>
+        <p style="margin-top: 0.75rem;">Status: <strong>${tokenSaved ? '✅ Verbunden' : '⚠️ Nur Lesemodus'}</strong></p>
+      </div>
+
+      <div class="card">
+        <h3>2. Admin-Modus (DFBnet-Bestätigung &amp; Slots)</h3>
+        <p>Im Admin-Modus kannst du Testspiele auf „DFBnet bestätigt (Grün)“ setzen und Platz-Zeiten ändern.</p>
+        <button type="button" id="toggleAdminBtn">
+          ${admin ? '🔓 Admin-Modus aktiv (Beenden)' : '🔒 Admin-Modus aktivieren'}
+        </button>
+      </div>
+
+      ${
+        admin
+          ? `<div class="card">
+              <h3>3. Zeitslots verwalten</h3>
+              <form id="slotsForm">
+                <label>Sommerslots (Format: HH:MM-HH:MM pro Zeile)
+                  <textarea name="summer">${(settings.summer || DEFAULT.summer).map((x) => x.join('-')).join('\n')}</textarea>

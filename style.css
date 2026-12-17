@@ -1,1 +1,193 @@
-:root{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;color:#163523;background:#f3f7f4}*{box-sizing:border-box}[hidden]{display:none!important}body{margin:0;padding-bottom:32px}header{background:#086039;color:white;padding:12px;display:flex;align-items:center;gap:10px}header img{width:48px;border-radius:11px}header div{flex:1}header b,header small{display:block}header small{font-size:.75rem;color:#c9e6d3}main,nav{max-width:1000px;margin:14px auto;padding:0 12px}nav{display:flex;gap:7px}nav button{flex:1}button,input,select,textarea{font:inherit}button{border:1px solid #b9d3c2;border-radius:10px;background:white;color:#10532e;padding:10px;cursor:pointer}button:disabled{opacity:.5;cursor:not-allowed}.selected,.primary{background:#0b7945;color:white;border-color:#0b7945}button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #2b88db}input,select,textarea{display:block;width:100%;margin-top:6px;padding:11px;border:1px solid #b9d3c2;border-radius:10px;background:white;color:#143c26}label{display:block;margin:12px 0;font-weight:600}.panel{max-width:440px;margin:32px auto;padding:22px;border-radius:15px;background:white}.card{background:white;border:1px solid #d2e2d6;border-radius:13px;padding:14px;margin:10px 0}.card h3{margin:0 0 9px}.card p{margin:6px 0}.red{background:#ffe0de!important;border-left:5px solid #b92e2e!important}.green{background:#d8f4dd!important;border-left:5px solid #20884b!important}.blue{background:#e2effd!important;border-left:5px solid #2877ae!important}.orange{background:#ffe7bd!important}.stats,.slots{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.stat{text-align:left;padding:16px}.stat b{display:block;font-size:1.8rem}.row{display:flex;align-items:center;justify-content:space-between;gap:10px}.calendar{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px}.calday{min-width:0;min-height:62px;padding:5px;display:flex;flex-direction:column;align-items:center;justify-content:center}.calday small{font-size:.68rem}.weekday{text-align:center;font-size:.8rem}.slot{text-align:left;min-height:78px}.slot small{display:block;margin-top:7px}.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}.wide{width:100%;margin-top:14px}.hint{font-size:.85rem;color:#56725f}.warning{background:#fff1d0;border:1px solid #d8ad46;padding:10px;border-radius:10px}#notice:not(:empty){background:#fff1d0;padding:9px;text-align:center;margin:0}dialog{border:0;border-radius:15px;width:min(96vw,530px);max-height:90vh;overflow:auto;padding:22px;box-shadow:0 8px 40px #0005}dialog::backdrop{background:#0009}.close{float:right}.danger{background:#b32626;color:white}h2{margin:15px 0}@media(max-width:430px){.slots{grid-template-columns:1fr}.calday{min-height:49px}.stat{padding:11px}header b{font-size:.98rem}}
+:root {
+  --bg: #f1f7f4;
+  --surface: #ffffff;
+  --text: #111827;
+  --muted: #4b5563;
+  --primary: #08613c;
+  --primary-dark: #06482c;
+  --border: #d1d5db;
+  --free-bg: #dcfce7;
+  --free-text: #166534;
+  --free-border: #86efac;
+  --partial-bg: #fef3c7;
+  --partial-text: #92400e;
+  --partial-border: #fcd34d;
+  --full-bg: #fee2e2;
+  --full-text: #991b1b;
+  --full-border: #fca5a5;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  background-color: var(--bg);
+  color: var(--text);
+  line-height: 1.45;
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+header {
+  background-color: var(--surface);
+  border-bottom: 1px solid var(--border);
+  position: sticky;
+  top: 0;
+  z-index: 10;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+
+.card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 0.9rem;
+  margin-bottom: 0.75rem;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+}
+
+.card p {
+  margin: 0.35rem 0;
+  color: var(--muted);
+  font-size: 0.92rem;
+}
+
+button {
+  font: inherit;
+  cursor: pointer;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  border-radius: 8px;
+  padding: 0.5rem 0.85rem;
+  font-weight: 500;
+  transition: background-color 0.15s, border-color 0.15s;
+}
+
+button:hover:not(:disabled) {
+  border-color: var(--primary);
+}
+
+button:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+button[type="submit"],
+nav button.active {
+  background-color: var(--primary);
+  color: #ffffff;
+  border-color: var(--primary);
+}
+
+button[type="submit"]:hover {
+  background-color: var(--primary-dark);
+}
+
+/* Kalender-Gitter */
+.calendar {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 0.35rem;
+  margin-bottom: 1.25rem;
+  text-align: center;
+}
+
+.calendar b {
+  font-size: 0.8rem;
+  color: var(--muted);
+  padding: 0.25rem 0;
+}
+
+.calendar button {
+  padding: 0.45rem 0.2rem;
+  font-size: 0.9rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+.calendar button small {
+  font-size: 0.7rem;
+  opacity: 0.85;
+}
+
+/* Ampel-Zustände für Kalender & Zeitslots */
+button.free {
+  background-color: var(--free-bg);
+  color: var(--free-text);
+  border-color: var(--free-border);
+}
+
+button.partial {
+  background-color: var(--partial-bg);
+  color: var(--partial-text);
+  border-color: var(--partial-border);
+}
+
+button.full {
+  background-color: var(--full-bg);
+  color: var(--full-text);
+  border-color: var(--full-border);
+}
+
+/* Formulare & Dialog */
+label {
+  display: block;
+  margin-bottom: 0.75rem;
+  font-weight: 500;
+  font-size: 0.92rem;
+}
+
+input,
+select,
+textarea {
+  display: block;
+  width: 100%;
+  margin-top: 0.25rem;
+  padding: 0.55rem 0.7rem;
+  font: inherit;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #ffffff;
+}
+
+textarea {
+  min-height: 90px;
+  font-family: monospace;
+}
+
+dialog {
+  width: min(92vw, 460px);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 1.25rem;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 10px 25px rgba(0, 0, 0, 0.2);
+}
+
+dialog::backdrop {
+  background: rgba(0, 0, 0, 0.5);
+}
+
+#notice {
+  margin-top: 0.5rem;
+  min-height: 1.4rem;
+  color: var(--primary);
+}
