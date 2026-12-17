@@ -39,11 +39,6 @@ const firebaseConfig = {
   appId: "1:416839881426:web:4e15ce56c8198c6125930b"
 };
 
-  projectId: "trainingsplaner-a3f4f",
-  storageBucket: "trainingsplaner-a3f4f.firebasestorage.app",
-  messagingSenderId: "416839881426",
-  appId: "1:416839881426:web:4e15ce56c8198c6125930b"
-};
 
 const $ = (id) => document.getElementById(id);
 
