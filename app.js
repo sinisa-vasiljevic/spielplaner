@@ -59,7 +59,10 @@ async function updateCheck() {
 
 updateCheck();
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible') updateCheck();
+  if (document.visibilityState === 'visible') {
+    updateCheck();
+    loadAllData(false);
+  }
 });
 
 async function loadAllData(showFeedback = false) {
@@ -83,7 +86,7 @@ async function loadAllData(showFeedback = false) {
     if (showFeedback) notify('Spielpläne erfolgreich aktualisiert.');
     render();
   } catch (err) {
-    $('syncBadge').textContent = 'Offline-Modus';
+    $('syncBadge').textContent = 'Fehler beim Laden';
     notify('Fehler beim Laden: ' + err.message, true);
   }
 }
@@ -277,4 +280,3 @@ function render() {
               <h3>3. Zeitslots verwalten</h3>
               <form id="slotsForm">
                 <label>Sommerslots (Format: HH:MM-HH:MM pro Zeile)
-                  <textarea name="summer">${(settings.summer || DEFAULT.summer).map((x) => x.join('-')).join('\n')}</textarea>
