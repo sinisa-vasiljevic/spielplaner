@@ -21,14 +21,31 @@ import {
 } from './github-store.mjs';
 
 const $ = (id) => document.getElementById(id);
-const esc = (s) =>
-  String(s ?? '').replace(/[&<>"']/g, (c) => ({
-    '&': '&amp;',
-    '<': '&lt;',
-    '>': '&gt;',
-    '"': '&quot;',
-    "'": '&#39;'
-  }[c]));
+
+const el = (tag, attrs = {}, children = []) => {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (v === false || v === null || v === undefined) continue;
+    if (k === 'className') node.className = v;
+    else if (k === 'text') node.textContent = v;
+    else if (k === 'style') node.setAttribute('style', v);
+    else if (k.startsWith('data-')) node.setAttribute(k, v);
+    else if (k === 'onclick') node.onclick = v;
+    else if (k === 'disabled') node.disabled = !!v;
+    else if (k === 'required') node.required = !!v;
+    else if (k === 'selected') node.selected = !!v;
+    else if (k === 'value') node.value = v;
+    else if (k === 'type') node.type = v;
+    else if (k === 'name') node.name = v;
+    else if (k === 'placeholder') node.placeholder = v;
+    else node.setAttribute(k, v);
+  }
+  for (const child of Array.isArray(children) ? children : [children]) {
+    if (child === null || child === undefined || child === false) continue;
+    node.appendChild(typeof child === 'string' ? document.createTextNode(child) : child);
+  }
+  return node;
+};
 
 const today = () => {
   const d = new Date();
@@ -42,10 +59,10 @@ let day = today();
 let tab = 'dashboard';
 
 const notify = (msg, isError = false) => {
-  const el = $('notice');
-  if (!el) return;
-  el.textContent = msg;
-  el.style.color = isError ? '#b91c1c' : '#08613c';
+  const box = $('notice');
+  if (!box) return;
+  box.textContent = msg;
+  box.style.color = isError ? '#b91c1c' : '#08613c';
 };
 
 async function updateCheck() {
@@ -107,64 +124,81 @@ function matchOfficial(g) {
   );
 }
 
-function card(g) {
+function buildCard(g) {
   const admin = isAdminMode();
   const canEdit = !g.imported && (admin || g.status === 'red');
-  const placeLabel = g.place === 'extern' ? `Extern (${g.venue || 'Auswärts'})` : g.place === 'rasen' ? 'Rasen' : 'Kunstrasen';
+  const placeLabel =
+    g.place === 'extern' ? `Extern (${g.venue || 'Auswärts'})` : g.place === 'rasen' ? 'Rasen' : 'Kunstrasen';
 
-  return `<article class="card">
-    <strong>${esc(g.team)} · ${esc(g.opponent)}</strong>
-    <p>${esc(g.date)} · ${esc(placeLabel)} · Anstoß ${esc(g.kickoff)}</p>
-    <p>${
-      g.imported
-        ? (g.sgvHerren ? '⚠️ SGV-Heimspiel (Geländesperre)' : '⚽ Ligaspiel (FUSSBALL.DE)')
-        : g.status === 'green'
-        ? '🟢 DFBnet bestätigt'
-        : '🔴 Noch nicht in DFBnet'
-    } · ${esc(g.creatorName || 'FUSSBALL.DE')}${
-    !g.imported && g.status === 'red' && matchOfficial(g)
-      ? ' · Passendes Ligaspiel gefunden, DFBnet-Bestätigung erforderlich'
-      : ''
-  }</p>
-    <div class="row" style="margin-top: 0.5rem; flex-wrap: wrap;">
-      ${
-        canEdit
-          ? `<button type="button" data-edit="${esc(g.id)}">Bearbeiten</button>
-             <button type="button" data-delete="${esc(g.id)}">Löschen</button>`
-          : ''
-      }
-      ${
-        !g.imported && admin
-          ? `<button type="button" data-status="${esc(g.id)}">${
-              g.status === 'green' ? 'Auf Rot setzen' : 'DFBnet bestätigen'
-            }</button>`
-          : ''
-      }
-    </div>
-  </article>`;
+  let statusText = g.imported
+    ? g.sgvHerren
+      ? '⚠️ SGV-Heimspiel (Geländesperre)'
+      : '⚽ Ligaspiel (FUSSBALL.DE)'
+    : g.status === 'green'
+    ? '🟢 DFBnet bestätigt'
+    : '🔴 Noch nicht in DFBnet';
+
+  statusText += ` · ${g.creatorName || 'FUSSBALL.DE'}`;
+  if (!g.imported && g.status === 'red' && matchOfficial(g)) {
+    statusText += ' · Passendes Ligaspiel gefunden, DFBnet-Bestätigung erforderlich';
+  }
+
+  const actions = [];
+  if (canEdit) {
+    actions.push(el('button', { type: 'button', 'data-edit': g.id, text: 'Bearbeiten' }));
+    actions.push(el('button', { type: 'button', 'data-delete': g.id, text: 'Löschen' }));
+  }
+  if (!g.imported && admin) {
+    actions.push(
+      el('button', {
+        type: 'button',
+        'data-status': g.id,
+        text: g.status === 'green' ? 'Auf Rot setzen' : 'DFBnet bestätigen'
+      })
+    );
+  }
+
+  return el('article', { className: 'card' }, [
+    el('strong', { text: `${g.team} · ${g.opponent}` }),
+    el('p', { text: `${g.date} · ${placeLabel} · Anstoß ${g.kickoff}` }),
+    el('p', { text: statusText }),
+    actions.length ? el('div', { className: 'row', style: 'margin-top:0.5rem;flex-wrap:wrap;' }, actions) : null
+  ]);
 }
 
 function render() {
   document.querySelectorAll('[data-tab]').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
-  let h = '';
+  const view = $('view');
+  view.innerHTML = '';
 
   if (tab === 'dashboard') {
-    h = `<h2>Dashboard</h2>
-      <div class="grid">
-        <div class="card">Offene Testspiele<br><strong>${games.filter((g) => g.status === 'red').length}</strong></div>
-        <div class="card">DFBnet bestätigt<br><strong>${games.filter((g) => g.status === 'green').length}</strong></div>
-        <div class="card">Heim-Ligaspiele<br><strong>${official.length}</strong></div>
-      </div>
-      <p><button type="button" data-new="">+ Neues Testspiel eintragen</button></p>
-      <h3>Nächste Spiele</h3>
-      ${
-        [...games, ...official.map((x) => ({ ...x, imported: true }))]
-          .filter((g) => g.date >= today())
-          .sort((a, b) => (a.date + a.kickoff).localeCompare(b.date + b.kickoff))
-          .slice(0, 12)
-          .map(card)
-          .join('') || '<p>Keine anstehenden Spiele gefunden.</p>'
-      }`;
+    const openCount = String(games.filter((g) => g.status === 'red').length);
+    const greenCount = String(games.filter((g) => g.status === 'green').length);
+    const officialCount = String(official.length);
+
+    view.appendChild(el('h2', { text: 'Dashboard' }));
+    view.appendChild(
+      el('div', { className: 'grid' }, [
+        el('div', { className: 'card' }, ['Offene Testspiele', el('br'), el('strong', { text: openCount })]),
+        el('div', { className: 'card' }, ['DFBnet bestätigt', el('br'), el('strong', { text: greenCount })]),
+        el('div', { className: 'card' }, ['Heim-Ligaspiele', el('br'), el('strong', { text: officialCount })])
+      ])
+    );
+    view.appendChild(
+      el('p', {}, [el('button', { type: 'button', 'data-new': '', text: '+ Neues Testspiel eintragen' })])
+    );
+    view.appendChild(el('h3', { text: 'Nächste Spiele' }));
+
+    const upcoming = [...games, ...official.map((x) => ({ ...x, imported: true }))]
+      .filter((g) => g.date >= today())
+      .sort((a, b) => (a.date + a.kickoff).localeCompare(b.date + b.kickoff))
+      .slice(0, 12);
+
+    if (!upcoming.length) {
+      view.appendChild(el('p', { text: 'Keine anstehenden Spiele gefunden.' }));
+    } else {
+      upcoming.forEach((g) => view.appendChild(buildCard(g)));
+    }
   }
 
   if (tab === 'calendar') {
@@ -174,22 +208,25 @@ function render() {
     const start = (new Date(y, m, 1).getDay() + 6) % 7;
     const n = new Date(y, m + 1, 0).getDate();
 
-    h = `<div class="row" style="justify-content: space-between;">
-        <button type="button" data-month="-1">‹ Vorheriger</button>
-        <h2>${d.toLocaleDateString('de-DE', { month: 'long', year: 'numeric' })}</h2>
-        <button type="button" data-month="1">Nächster ›</button>
-      </div>
-      <p>Grün: frei · Orange: teilweise belegt · Rot: gesperrt/voll</p>
-      <div class="calendar">
-        ${['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'].map((x) => `<b>${x}</b>`).join('')}
-        ${'<span></span>'.repeat(start)}`;
+    view.appendChild(
+      el('div', { className: 'row', style: 'justify-content:space-between;' }, [
+        el('button', { type: 'button', 'data-month': '-1', text: '‹ Vorheriger' }),
+        el('h2', { text: d.toLocaleDateString('de-DE', { month: 'long', year: 'numeric' }) }),
+        el('button', { type: 'button', 'data-month': '1', text: 'Nächster ›' })
+      ])
+    );
+    view.appendChild(el('p', { text: 'Grün: frei · Orange: teilweise belegt · Rot: gesperrt/voll' }));
+
+    const calGrid = el('div', { className: 'calendar' });
+    ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'].forEach((wd) => calGrid.appendChild(el('b', { text: wd })));
+    for (let s = 0; s < start; s++) calGrid.appendChild(el('span'));
 
     for (let i = 1; i <= n; i++) {
       const date = `${y}-${String(m + 1).padStart(2, '0')}-${String(i).padStart(2, '0')}`;
       const all = slots(date, settings);
       const busy = ['kunstrasen', 'rasen'].reduce(
-        (s, p) =>
-          s +
+        (sum, p) =>
+          sum +
           all.filter(
             (a) =>
               conflicts(
@@ -201,15 +238,23 @@ function render() {
         0
       );
       const total = all.length * 2;
-      h += `<button type="button" class="${busy === 0 ? 'free' : busy >= total ? 'full' : 'partial'}" data-day="${date}">
-        ${i}<br><small>${busy}/${total}</small>
-      </button>`;
+      const cls = busy === 0 ? 'free' : busy >= total ? 'full' : 'partial';
+      calGrid.appendChild(
+        el('button', { type: 'button', className: cls, 'data-day': date }, [
+          String(i),
+          el('br'),
+          el('small', { text: `${busy}/${total}` })
+        ])
+      );
     }
+    view.appendChild(calGrid);
 
-    h += `</div><h3>Spieltag ${esc(day)}</h3>` + dayOfficial(day).map((x) => card({ ...x, imported: true })).join('');
+    view.appendChild(el('h3', { text: `Spieltag ${day}` }));
+    dayOfficial(day).forEach((x) => view.appendChild(buildCard({ ...x, imported: true })));
 
     for (const p of ['kunstrasen', 'rasen']) {
-      h += `<h3>${p === 'rasen' ? 'Rasen' : 'Kunstrasen'}</h3><div class="grid">`;
+      view.appendChild(el('h3', { text: p === 'rasen' ? 'Rasen' : 'Kunstrasen' }));
+      const slotGrid = el('div', { className: 'grid' });
       for (const [sStart, sEnd] of slots(day, settings)) {
         const g = dayGames(day).find((x) => x.place === p && x.start === sStart);
         const c = conflicts(
@@ -217,66 +262,25 @@ function render() {
           dayGames(day),
           dayOfficial(day)
         );
-        h += `<button type="button" class="${g ? 'full' : c.length ? 'partial' : 'free'}" ${
-          g
-            ? `data-edit="${esc(g.id)}"`
-            : c.length
-            ? 'disabled'
-            : `data-new="${p}|${sStart}|${sEnd}"`
-        }>
-          ${sStart}–${sEnd}<br>
-          <small>${g ? `${esc(g.team)}: ${esc(g.opponent)}` : c.length ? esc(c[0]) : 'Frei'}</small>
-        </button>`;
+        const btnAttrs = {
+          type: 'button',
+          className: g ? 'full' : c.length ? 'partial' : 'free'
+        };
+        if (g) btnAttrs['data-edit'] = g.id;
+        else if (c.length) btnAttrs.disabled = true;
+        else btnAttrs['data-new'] = `${p}|${sStart}|${sEnd}`;
+
+        slotGrid.appendChild(
+          el('button', btnAttrs, [
+            `${sStart}–${sEnd}`,
+            el('br'),
+            el('small', { text: g ? `${g.team}: ${g.opponent}` : c.length ? c[0] : 'Frei' })
+          ])
+        );
       }
-      h += '</div>';
+      view.appendChild(slotGrid);
     }
 
-    h += `<h3>Extern</h3>
-      ${dayGames(day).filter((g) => g.place === 'extern').map(card).join('')}
-      <p><button type="button" data-new="">+ Testspiel anlegen</button></p>`;
-  }
-
-  if (tab === 'games') {
-    h = `<h2>Alle Spiele</h2>
-      <p><button type="button" data-new="">+ Testspiel anlegen</button></p>
-      ${
-        [...games, ...official.map((x) => ({ ...x, imported: true }))]
-          .sort((a, b) => (a.date + a.kickoff).localeCompare(b.date + b.kickoff))
-          .map(card)
-          .join('') || '<p>Keine Spiele vorhanden.</p>'
-      }`;
-  }
-
-  if (tab === 'admin') {
-    const tokenSaved = !!getToken();
-    const admin = isAdminMode();
-    const summerText = (settings.summer || DEFAULT.summer).map((x) => x.join('-')).join('\n');
-    const winterText = (settings.winter || DEFAULT.winter).map((x) => x.join('-')).join('\n');
-
-    h = `<h2>Verwaltung &amp; Synchronisation</h2>
-      <div class="card">
-        <h3>1. Vereins-Zugang (Speichern &amp; Synchronisieren)</h3>
-        <p>Damit neue Testspiele für alle Trainer zentral gespeichert werden können, muss einmalig der Vereins-Token hinterlegt sein.</p>
-        <form id="tokenForm">
-          <label>GitHub-Token (Fine-grained Token für dieses Repo)
-            <input type="password" name="token" value="${esc(getToken())}" placeholder="github_pat_...">
-          </label>
-          <div class="row" style="flex-wrap: wrap;">
-            <button type="submit">Token speichern</button>
-            ${tokenSaved ? '<button type="button" id="clearTokenBtn">Token entfernen</button>' : ''}
-          </div>
-        </form>
-        <p style="margin-top: 0.75rem;">Status: <strong>${tokenSaved ? '✅ Verbunden' : '⚠️ Nur Lesemodus'}</strong></p>
-      </div>
-
-      <div class="card">
-        <h3>2. Admin-Modus (DFBnet-Bestätigung &amp; Slots)</h3>
-        <p>Im Admin-Modus kannst du Testspiele auf „DFBnet bestätigt (Grün)“ setzen und Platz-Zeiten ändern.</p>
-        <button type="button" id="toggleAdminBtn">
-          ${admin ? '🔓 Admin-Modus aktiv (Beenden)' : '🔒 Admin-Modus aktivieren'}
-        </button>
-      </div>
-
-      ${
-        admin
-          ? `<div class="card">
+    view.appendChild(el('h3', { text: 'Extern' }));
+    dayGames(day)
+      .filter((g) => g.place === 'extern')
