@@ -43,6 +43,7 @@ let tab = 'dashboard';
 
 const notify = (msg, isError = false) => {
   const el = $('notice');
+  if (!el) return;
   el.textContent = msg;
   el.style.color = isError ? '#b91c1c' : '#08613c';
 };
@@ -249,6 +250,8 @@ function render() {
   if (tab === 'admin') {
     const tokenSaved = !!getToken();
     const admin = isAdminMode();
+    const summerText = (settings.summer || DEFAULT.summer).map((x) => x.join('-')).join('\n');
+    const winterText = (settings.winter || DEFAULT.winter).map((x) => x.join('-')).join('\n');
 
     h = `<h2>Verwaltung &amp; Synchronisation</h2>
       <div class="card">
@@ -277,6 +280,3 @@ function render() {
       ${
         admin
           ? `<div class="card">
-              <h3>3. Zeitslots verwalten</h3>
-              <form id="slotsForm">
-                <label>Sommerslots (Format: HH:MM-HH:MM pro Zeile)
