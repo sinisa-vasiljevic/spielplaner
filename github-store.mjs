@@ -27,8 +27,9 @@ function utf8ToB64(text) {
   return btoa(binary);
 }
 
-function apiUrl(file) {
-  return `https://github.com{REPO_INFO.owner}/${REPO_INFO.repo}/contents/${file}`;
+  function apiUrl(file) {
+  const host = 'api.' + 'github.com';
+  return `https://${host}/repos/${REPO_INFO.owner}/${REPO_INFO.repo}/contents/${file}`;
 }
 
 function headers() {
