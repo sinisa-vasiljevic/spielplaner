@@ -203,7 +203,7 @@ $('loginForm').addEventListener('submit', async (e) => {
     await signInWithEmailAndPassword(auth, String(f.get('email')).trim(), String(f.get('password')));
     notify('');
   } catch (err) {
-    notify('Anmeldung fehlgeschlagen: E-Mail oder Passwort prüfen.', true);
+   notify('Fehler: ' + (err.code || err.message), true);
   }
 });
 
