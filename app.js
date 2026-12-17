@@ -32,7 +32,7 @@ const {
 const MASTER_UID = '6qH3sJiqGQaCtO943YHaTZQe7ov2';
 
 const firebaseConfig = {
-  apiKey: "AIzaSyCrL2dTFXBTEVqm2zqf04siKWKvDwMIp-I",
+  apiKey: "AIzaSyCrL2dTFXBTEVqm2zqF04siKWKvDwMIp-I",
   authDomain: "trainingsplaner-a3f4f." + "firebaseapp.com",
   projectId: "trainingsplaner-a3f4f",
   storageBucket: "trainingsplaner-a3f4f.firebasestorage.app",
