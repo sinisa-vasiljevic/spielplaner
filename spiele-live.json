@@ -1,13 +1,13 @@
 {
   "schema": 5,
-  "updatedAt": "2026-12-30T17:57:04.864737+00:00",
+  "updatedAt": "2026-12-30T23:56:50.033477+00:00",
   "source": "FUSSBALL.DE",
   "counts": {
     "sgv": 10,
     "vh": 10,
     "u19": 10,
     "u17": 9,
-    "u16": 10,
+    "u16": 11,
     "u15": 12,
     "u14": 10,
     "u13": 7,
@@ -15,9 +15,9 @@
     "u11": 0
   },
   "detailCounts": {
-    "homeGames": 36,
+    "homeGames": 37,
     "homeGamesWithPitch": 32,
-    "homeGamesWithoutPitch": 4
+    "homeGamesWithoutPitch": 5
   },
   "games": [
     {
@@ -895,6 +895,29 @@
       "competitionType": "FS"
     },
     {
+      "id": "fd-6e1f7410d5094bf4c9e6",
+      "teamId": "u16",
+      "externalTeamId": "02IGCLELL8000000VS5489B1VUG7QVAU",
+      "club": "vfr",
+      "label": "U16",
+      "date": "2027-02-21",
+      "time": "17:00",
+      "homeTeam": "VfR Heilbronn 96/18 II",
+      "awayTeam": "SGM Union Heilbronn / TSN 1969 I",
+      "locationType": "home",
+      "opponent": "SGM Union Heilbronn / TSN 1969 I",
+      "venue": "Frankenstadion",
+      "pitch": "",
+      "surface": "unbekannt",
+      "venueDetail": "",
+      "detailUrl": "",
+      "detailStatus": "link_fehlt",
+      "source": "FUSSBALL.DE",
+      "status": "angesetzt",
+      "gameNo": "550023852",
+      "competitionType": "FS"
+    },
+    {
       "id": "fd-bd4e877f4832cca51e6a",
       "teamId": "u17",
       "externalTeamId": "02EKPDV1FS000000VS5489B2VU47K6LH",
@@ -1191,7 +1214,8 @@
       "source": "FUSSBALL.DE",
       "status": "angesetzt",
       "gameNo": "952000044",
-      "competitionType": "PO"
+      "competitionType": "PO",
+      "retainedFromPreviousRun": true
     },
     {
       "id": "fd-c5accd48cf2936c8f198",
@@ -1873,8 +1897,10 @@
     "vh: Detail-Link für 1 von 7 Heimspielen gefunden",
     "u19: Detail-Link für 3 von 6 Heimspielen gefunden",
     "u17: Detail-Link für 2 von 5 Heimspielen gefunden",
+    "u16: Detail-Link für 0 von 1 Heimspielen gefunden",
     "u14: Detail-Link für 2 von 3 Heimspielen gefunden",
     "u12: Detail-Link für 0 von 2 Heimspielen gefunden",
+    "Altbestand beibehalten: u16 2027-03-07 10:30 SGM Hausen Unteres Zabergäu I - VfR Heilbronn 96/18 II",
     "Altbestand beibehalten: u15 2027-03-13 15:00 VfR Heilbronn 96/18 - SC Pfullendorf",
     "Altbestand beibehalten: u16 2027-03-14 11:00 TSG Hofherrnweiler-Unterromb. I - VfR Heilbronn 96/18 II",
     "Altbestand beibehalten: u15 2027-03-20 12:00 Karlsruher SC - VfR Heilbronn 96/18",
@@ -1882,6 +1908,6 @@
     "Altbestand beibehalten: u16 2027-04-04 10:30 VfR Heilbronn 96/18 II - Spfr Neckarwestheim",
     "Altbestand beibehalten: u16 2027-04-11 10:30 SV Heilbronn am Leinbach I - VfR Heilbronn 96/18 II",
     "Altbestand beibehalten: u16 2027-04-18 10:30 VfR Heilbronn 96/18 II - SpVgg Satteldorf",
-    "Keine Platzinformation für 4 Heimspiele: vh 2027-03-14 15:00, u16 2027-04-04 10:30, u17 2027-04-11 11:00, u16 2027-04-18 10:30"
+    "Keine Platzinformation für 5 Heimspiele: u16 2027-02-21 17:00, vh 2027-03-14 15:00, u16 2027-04-04 10:30, u17 2027-04-11 11:00, u16 2027-04-18 10:30"
   ]
 }
